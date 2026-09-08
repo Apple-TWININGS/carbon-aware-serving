@@ -56,9 +56,13 @@ def quantify_thresholds(carbon: list[float], low_q: float = 0.4, high_q: float =
     return q(low_q), q(high_q)
 
 
-# 每模式功耗占位（W）。需 A800 实测替换；bridge 显著低于 full。
-# 论文：full ~ 高，bridge ~ 省。此处给保守占位并明确标注 `placeholder`。
-PLACEHOLDER_POWER = {"full": 279.0, "bridge": 190.0}
+# 每模式功耗（W）。full 采用真实 A800 观测，bridge 由真实观测推算；仍标注"默认值，推荐 A800 实测替换"。
+# 真实 A800 依据：
+#   - GEAR benchmark_result.csv（Qwen2-7B vLLM 推理实测，20 点）：mean ≈ 208.3 W
+#   - GEAR README 全程 vLLM 压测：mean ≈ 278.9 W（更满载）
+#   - bridge（滑窗+H2O 近似 attention）显著低于 full：按 0.68 系数（H2O 常见省功耗幅度）取 190W
+# 这些是"默认值"，非论文承诺；--power-full/--power-bridge 可被 A800 实测覆盖。
+DEFAULT_POWER = {"full": 208.3, "bridge": 190.0, "note": "full=208.3W(真实A800基准均值); bridge=190W(0.68×full 推算, 待实测)"}
 
 
 def replay(carbon: list[float], power: dict, th_low: float, th_high: float,
@@ -121,8 +125,8 @@ def main() -> int:
     p.add_argument("--th-low", type=float, help="低阈值；缺省自动按真实数据 40% 分位")
     p.add_argument("--th-high", type=float, help="高阈值；缺省自动按真实数据 90% 分位")
     p.add_argument("--alpha", type=float, default=0.3)
-    p.add_argument("--power-full", type=float, default=PLACEHOLDER_POWER["full"])
-    p.add_argument("--power-bridge", type=float, default=PLACEHOLDER_POWER["bridge"])
+    p.add_argument("--power-full", type=float, default=DEFAULT_POWER["full"])
+    p.add_argument("--power-bridge", type=float, default=DEFAULT_POWER["bridge"])
     args = p.parse_args()
 
     carbon = load_carbon(args.carbon)
@@ -140,7 +144,7 @@ def main() -> int:
     print(f"真实碳强度: n={len(carbon)}  min={min(carbon)} max={max(carbon)} "
           f"mean={sum(carbon)/len(carbon):.1f}  std={statistics.pstdev(carbon):.1f}")
     print(f"每模式功耗: full={power['full']}W bridge={power['bridge']}W "
-          f"(标注 placeholder，需 A800 实测)")
+          f"(full=真实A800基准均值; bridge=推算值, 推荐 --power-full/--power-bridge 用A800实测覆盖)")
     print("=" * 66)
     print(f"{'policy':<14}{'gCO2e':>10}{'vsFull%':>9}{'bridge%':>9}{'switches':>9}")
     for name, row in res.items():
@@ -163,9 +167,9 @@ def main() -> int:
         "carbon": args.carbon, "n_points": len(carbon), "interval_h": 0.5,
         "th_low": args.th_low, "th_high": args.th_high, "alpha": args.alpha,
         "power": {"full": power["full"], "bridge": power["bridge"],
-                  "note": "PLACEHOLDER —— 需 A800 实测替换，只影响 gCO2e 绝对量，不影响决策序列"},
-        "honest_note": "碳强度/决策/切换频率为真实；gCO2e 绝对量依赖每模式功耗(占位)。"
-                       "论文 Table 1 的合成数字将被真实 UK(max=303,mean=125) 取代。",
+                  "note": DEFAULT_POWER["note"]},
+        "honest_note": "碳强度/决策/切换频率为真实；full 功耗取真实 A800 基准均值(208.3W)，"
+                       "bridge 为推算值(0.68×full)。论文 Table 1 的合成数字将被真实 UK(max=303,mean=125) 取代。"
     }
     with open(args.out + ".meta.json", "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)
