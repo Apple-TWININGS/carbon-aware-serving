@@ -3,38 +3,38 @@
 Superset cache 策略：永远按 Full 分配 slot；Bridge 模式只对非活跃 slot
 做 zero_mask，避免 Bridge<->Full 切换时重算，这是复现最关键的一手工程细节。
 
-后端：优先 torch，无 torch 时自动降级为 numpy（保证无 GPU 环境可测）。
-约定:
-    _xp(a) -> torch 模块（若 a 是 Tensor 且 torch 可用），否则 numpy 模块。
-    判断"是否为 torch 后端"统一用 `_HAS_TORCH and isinstance(a, torch.Tensor)`，
-    绝不直接写 `xp is torch`（numpy-only 环境下 `torch` 名字不存在 -> NameError）。
+后端：统一按输入运行时类型分派 —— numpy/Tensor 各自返回同类型 bool mask。
+判断"输入是否为 torch.Tensor"用 `_was_torch`（看运行时类型），不只看模块装没装。
 """
+import importlib.util
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
-try:
-    import torch
-    _HAS_TORCH = True
-except ImportError:  # pragma: no cover
-    _HAS_TORCH = False
+_HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 WINDOW = 2048  # 最近保留窗口
 
 
-def _xp(a: Any):
-    """返回 a 所在的后端模块（torch 或 numpy）。"""
+def _was_torch(a: Any) -> bool:
+    """判断输入是否为 torch.Tensor（按运行时类型，不只看模块装没装）。"""
     if _HAS_TORCH:
         import torch as _torch
-        if isinstance(a, _torch.Tensor):
-            return _torch
-    return __import__("numpy")
+        return isinstance(a, _torch.Tensor)
+    return False
 
 
-def _to_bool(xp, n: int, device=None):
-    if xp is not None and device is not None:
+def _to_bool(a: Any, n: int, device=None):
+    """按输入类型建 bool mask：numpy 输入 -> numpy，torch 输入 -> torch。
+
+    旧版只看 _HAS_TORCH 与 device 是否非空，导致 numpy 输入也可能返回 torch 张量
+    （因为 numpy 数组也有 .device 属性），造成前后端不一致。这里统一按输入类型分派。
+    """
+    if _was_torch(a):
         import torch as _torch
+        if device is None:
+            device = a.device
         return _torch.zeros(n, dtype=_torch.bool, device=device)
-    return xp.zeros(n, dtype=bool)
+    return __import__("numpy").zeros(n, dtype=bool)
 
 
 @dataclass
@@ -65,10 +65,9 @@ def select_keep_mask(attention_scores, k_h2o: int, sink: int = 4):
     Returns:
         keep: bool 数组，标记保留 slot
     """
-    xp = _xp(attention_scores)
     n = int(attention_scores.shape[0])
-    device = attention_scores.device if (_HAS_TORCH and xp is not None) else None
-    keep = _to_bool(xp, n, device)
+    device = attention_scores.device if _was_torch(attention_scores) else None
+    keep = _to_bool(attention_scores, n, device)
 
     # 1. sink（起始固定保留）
     if sink > 0:
@@ -84,7 +83,9 @@ def select_keep_mask(attention_scores, k_h2o: int, sink: int = 4):
         cand_len = int(cand.shape[0])
         if cand_len > 0:
             k = min(k_h2o, cand_len)
-            if _HAS_TORCH and xp is not None:
+            # 按输入是否为 torch.Tensor 选后端（不能用 _HAS_TORCH 判断——那只看模块装没装，
+            # 而数据可能是 numpy；必须看 cand 的运行时类型）
+            if _was_torch(cand):
                 import torch as _torch
                 topk = _torch.topk(cand, k=k, largest=True).indices
             else:
