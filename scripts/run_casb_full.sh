@@ -83,7 +83,7 @@ else
 fi
 
 # ---- 4) Pareto：真实 gCO2e + 真实 quality_loss ----
-echo "==> 4/5 真实 Pareto（gCO2e 来自回放；quality_loss 需真实 bridge 评测）..."
+echo "==> 4/6 真实 Pareto（gCO2e 来自回放；quality_loss 需真实 bridge 评测）..."
 if [ -f "data/results/casb_full_replay.csv" ]; then
   FULL_JSON=$(ls data/eval/quality_*_full.json 2>/dev/null | head -1)
   BRIDGE_JSON=$(ls data/eval/quality_*_bridge.json 2>/dev/null | head -1)
@@ -91,19 +91,34 @@ if [ -f "data/results/casb_full_replay.csv" ]; then
     "$PY" eval/pareto.py --replay data/results/casb_full_replay.csv \
         --quality-full "$FULL_JSON" --quality-bridge "$BRIDGE_JSON" \
         --out data/results/pareto.csv 2>&1 | sed 's/^/     /'
+    "$PY" eval/plot_pareto.py --csv data/results/pareto.csv \
+        --out data/results/pareto.png 2>&1 | sed 's/^/     /'
   else
     echo "     ⚠️ 无 full quality json（可能未跑评测），跳过 Pareto"
   fi
 fi
 
-# ---- 5) 汇总 ----
-echo "==> 5/5 真实结果汇总..."
+# ---- 5) Table 1：多区真实回放聚合 ----
+echo "==> 5/6 真实 Table 1（聚合多区回放）..."
+# 用刚才回放（真实 UK 碳强度 + 真实功耗）作为 uk 区；CAISO 区可选
+UK_REPLAY="data/results/casb_full_replay.csv"
+CAISO_REPLAY="${CAISO_REPLAY:-data/results/caiso_replay.csv}"
+REGION_ARGS="--region uk:$UK_REPLAY"
+if [ -f "$CAISO_REPLAY" ]; then
+  REGION_ARGS="$REGION_ARGS --region caiso:$CAISO_REPLAY"
+fi
+"$PY" eval/make_table1.py $REGION_ARGS \
+    --out data/results/table1.csv 2>&1 | sed 's/^/     /'
+
+# ---- 6) 汇总 ----
+echo "==> 6/6 真实结果汇总..."
 echo "----------------------------------------------------------"
 echo "  [1] 真实功耗日志 : data/measurements/<UTC>/power_log.csv"
 echo "  [2] 真实质量评测 : data/eval/quality_*.json (full PPL；MMLU/GSM8K 看上面提示)"
 echo "  [3] 真实回放结果 : data/results/casb_full_replay.csv "
-echo "  [4] 真实 Pareto   : data/results/pareto.csv (横轴 quality_loss, 纵轴 gCO2e)"
-echo "  [5] Table 1 数字 = 上面回放输出的 gCO2e/reduction —— 真实，已替代论文合成值"
+echo "  [4] 真实 Pareto   : data/results/pareto.csv / pareto.png"
+echo "  [5] 真实 Table 1  : data/results/table1.csv"
+echo "  [6] Table 1 数字 = 回放输出的 gCO2e/reduction —— 真实，已替代论文合成值"
 echo "----------------------------------------------------------"
 echo "诚实边界：gCO2e 依赖每模式功耗(--power-full/--power-bridge)；"
 echo "           bridge 质量需真接 H2O 才有真实分数；MMLU/GSM8K 用 lm-eval。"
