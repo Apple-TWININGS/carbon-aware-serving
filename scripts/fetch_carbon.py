@@ -26,6 +26,9 @@
   - 本机对 CAISO/RTE 的实时 API 不可达。CAISO 改用 **EPA eGRID 年度/子区真实平均碳强度**（CAMX）：
     非时序、单一年均值，无法驱动逐帧切换，但作为 CAISO 区真实基准（比论文幻觉 mean=251 更接近实际）。
   - 用法新增 --source egrid（读已下载的 eGRID xlsx），提供 CAISO 真实碳强度常数。
+  - **RTE/France** 实时碳强度需凭据：RTE 官网 API（services.rte-france.com，需申请 token）
+    或 electricitymaps（api.electricitymap.org，需 API key）。两者本机均无凭据、不可达；
+    脚本保留端点和字段，有凭据者按文档填入即可。**本库绝不伪造 France 数据。**
 """
 
 from __future__ import annotations
