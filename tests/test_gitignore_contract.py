@@ -11,7 +11,7 @@ import _gitignore_contract as C  # noqa: E402
 
 
 def test_no_blanket_csv_or_npy_rules():
-    text = C.GITIGNORE.read_text()
+    text = C.GITIGNORE.read_text(encoding="utf-8")
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and not ln.strip().startswith("#")]
     bad = [ln for ln in lines if __import__("re").fullmatch(r"\*\.(csv|npy|json)", ln)]
@@ -19,7 +19,7 @@ def test_no_blanket_csv_or_npy_rules():
 
 
 def test_measurements_whitelisted():
-    text = C.GITIGNORE.read_text()
+    text = C.GITIGNORE.read_text(encoding="utf-8")
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and not ln.strip().startswith("#")]
     assert "!data/measurements/" in lines

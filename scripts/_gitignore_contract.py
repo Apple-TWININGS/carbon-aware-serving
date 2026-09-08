@@ -26,7 +26,8 @@ def _git_check_ignore(path: str) -> bool:
 
 def check():
     assert GITIGNORE.exists(), f".gitignore 不存在: {GITIGNORE}"
-    text = GITIGNORE.read_text()
+    # 显式 UTF-8：.gitignore 含中文注释，Windows（GBK locale）默认解码会崩
+    text = GITIGNORE.read_text(encoding="utf-8")
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and not ln.strip().startswith("#")]
 
