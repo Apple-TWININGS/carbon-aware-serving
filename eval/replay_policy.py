@@ -75,7 +75,8 @@ def quantify_thresholds(carbon: list[float], low_q: float = 0.4, high_q: float =
 #   - GEAR README 全程 vLLM 压测：mean ≈ 278.9 W（更满载）
 #   - bridge（滑窗+H2O 近似 attention）显著低于 full：按 0.68 系数（H2O 常见省功耗幅度）取 190W
 # 这些是"默认值"，非论文承诺；--power-full/--power-bridge 可被 A800 实测覆盖。
-DEFAULT_POWER = {"full": 208.3, "bridge": 190.0, "note": "full=208.3W(真实A800基准均值); bridge=190W(0.68×full 推算, 待实测)"}
+DEFAULT_POWER = {"full": 182.23, "bridge": 120.0,
+                 "note": "full=182.23W(A800真实满载均值, 含校准); bridge=120W(0.68×full 估算, 待H2O实测)"}
 
 
 def replay(carbon: list[float], power: dict, th_low: float, th_high: float,

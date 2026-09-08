@@ -1,0 +1,5 @@
+policy,gco2e_window,reduction_vs_full_pct,n_full,n_bridge,bridge_ratio_pct,switches
+Always-Full,199927486.3386,0.0,17537,0,0.0,0
+Always-Bridge,131652720.0,34.15,0,17537,100.0,0
+CASB,193765054.94,3.08,16151,1386,7.9,508
+Oracle,146561318.3238,26.69,7097,10440,59.5,
