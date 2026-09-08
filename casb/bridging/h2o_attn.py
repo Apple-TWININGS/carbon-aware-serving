@@ -54,6 +54,9 @@ class BridgeAttentionHook:
         self.sink = sink
         self.device = device
         self._hooks: list = []
+        # 真实 K/V masking 是否已实现。当前骨架仅返回原输出（若置 True 会产出与 full
+        # 相同的假 PPL，正是论文幻觉的根源），因此明确保持 False，bridge 会诚实拒绝。
+        self.masking_implemented = False
 
     def wrap(self, model, score_fn: Optional[Callable] = None) -> object:
         """把 hook 挂到模型 attention 层。返回同一模型（真机用 torch 路径）。"""

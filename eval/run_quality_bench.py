@@ -61,11 +61,12 @@ def _ppl_full(model, tokenizer, texts) -> tuple[float, int]:
 
 
 def _ppl_bridge(model, tokenizer, texts, k_h2o=512, window=2048, sink=4) -> tuple[float, int]:
-    """Semantic Bridge（H2O + 滑窗）的困惑度 —— 真实路径。
+    """Semantic Bridge（H2O + 滑窗）的困惑度 —— 需真实 K/V masking。
 
     通过 BridgeAttentionHook（casb/bridging/h2o_attn.py）把 keep-mask
     （sink + 滑窗 + H2O heavy-hitter）注入模型 attention，得到真实 bridge PPL。
-    若 torch 不可用（无法构造 hook），明确报错，绝不输出假 PPL。
+    若 H2O 的 K/V masking **尚未真正实现**（当前仅为骨架，返回原输出），
+    会**明确报错**，绝不产出与 full 相同的假 PPL。
     """
     import math
 
@@ -74,6 +75,13 @@ def _ppl_bridge(model, tokenizer, texts, k_h2o=512, window=2048, sink=4) -> tupl
 
     hook = BridgeAttentionHook(k_h2o=k_h2o, window=window, sink=sink,
                                device=getattr(model, "device", None))
+    if not hook.masking_implemented:
+        raise NotImplementedError(
+            "bridge 的真实 H2O K/V masking 尚未实现（当前 hook 只返回原输出）。\n"
+            "为避免产出与 full 相同的假 PPL（论文幻觉的根源），拒绝运行 --mode bridge。\n"
+            "需先在 casb/bridging/h2o_attn.py 实现对 K/V 投影的 keep-mask 并置 "
+            "masking_implemented=True（A800 上随 GPU 调试）。"
+        )
     model = hook.wrap(model)  # 注入 keep-mask hook
 
     total_nll = 0.0
