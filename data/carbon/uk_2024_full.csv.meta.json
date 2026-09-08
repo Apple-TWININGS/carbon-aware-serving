@@ -1,0 +1,9 @@
+{
+  "source": "uk",
+  "start": "2024-01-01",
+  "end": "2024-12-31",
+  "interval_ms": 1800000,
+  "n_points": 17537,
+  "note": "\u771f\u5b9e\u7535\u7f51\u78b3\u5f3a\u5ea6\uff1bUK \u4e3a 30min \u7c92\u5ea6 (carbonintensity.org.uk)",
+  "warning": "CAISO/RTE \u672c\u673a\u4e0d\u53ef\u8fbe\uff0c\u4ec5\u4fdd\u7559\u7aef\u70b9"
+}

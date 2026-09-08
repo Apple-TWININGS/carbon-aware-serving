@@ -31,6 +31,11 @@ data_cache/
 !data/measurements/e2e_smoke/*.csv
 !data/measurements/e2e_smoke/MANIFEST.json
 
+# 真实电网碳强度（fetch_carbon.py 下载的可复现证据，如 uk_2024_full.csv）
+!data/carbon/
+!data/carbon/*.csv
+!data/carbon/*.meta.json
+
 # 大文件格式：仅忽略「非 measurements」的部分（先忽略常见派生格式，按需追加）
 *.npz
 *.hdf5
