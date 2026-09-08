@@ -32,8 +32,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# H2O 集成开关：若你已把真实 H2O/滑窗 attention 接入，设为 True 并实现 _bridge_kv。
-_H2O_IMPLEMENTED = False
+# bridge 的 H2O hook 是否可用：取决于 torch 是否可导入（真机有 GPU + torch 即可跑真实 bridge）。
+# 不再用硬编码开关；torch 不可用时 bridge 会明确拒绝（见 _ppl_bridge / main 的 gate）。
+try:
+    import torch  # noqa: F401
+    _TORCH_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    _TORCH_AVAILABLE = False
 
 
 def _ppl_full(model, tokenizer, texts) -> tuple[float, int]:
@@ -55,19 +60,37 @@ def _ppl_full(model, tokenizer, texts) -> tuple[float, int]:
     return math.exp(total_nll / total_tok), total_tok
 
 
-def _ppl_bridge(model, tokenizer, texts, **attn_kw) -> tuple[float, int]:
-    """Semantic Bridge（H2O + 滑窗）的困惑度。
+def _ppl_bridge(model, tokenizer, texts, k_h2o=512, window=2048, sink=4) -> tuple[float, int]:
+    """Semantic Bridge（H2O + 滑窗）的困惑度 —— 真实路径。
 
-    需真实接入 H2O attention；否则明确报错，绝不输出假 PPL。
+    通过 BridgeAttentionHook（casb/bridging/h2o_attn.py）把 keep-mask
+    （sink + 滑窗 + H2O heavy-hitter）注入模型 attention，得到真实 bridge PPL。
+    若 torch 不可用（无法构造 hook），明确报错，绝不输出假 PPL。
     """
-    if not _H2O_IMPLEMENTED:
-        raise NotImplementedError(
-            "bridge 模式需要真实接入 H2O + 滑窗 attention（见文件头'真机接入指引'）。\n"
-            "为避免产出与 full 相同的假 PPL（论文幻觉的根源），此脚本拒绝输出未接入的 bridge 结果。\n"
-            "请先实现 _bridge_kv（H2O/滑窗 KV 选择 + attention mask），再把 _H2O_IMPLEMENTED 设为 True。"
-        )
-    # 接入后在此调用 _bridge_kv 驱动模型；这是真机路径，需 GPU 验证。
-    raise NotImplementedError("H2O 集成未完成，无法输出真实 bridge PPL。")
+    import math
+
+    import torch
+    from casb.bridging.h2o_attn import BridgeAttentionHook
+
+    hook = BridgeAttentionHook(k_h2o=k_h2o, window=window, sink=sink,
+                               device=getattr(model, "device", None))
+    model = hook.wrap(model)  # 注入 keep-mask hook
+
+    total_nll = 0.0
+    total_tok = 0
+    model.eval()
+    try:
+        with torch.no_grad():
+            for txt in texts:
+                enc = tokenizer(txt, return_tensors="pt", truncation=True,
+                                max_length=2048).to(model.device)
+                out = model(**enc, labels=enc["input_ids"].clone())
+                seq_len = enc["input_ids"].shape[-1]
+                total_nll += out.loss.item() * seq_len
+                total_tok += seq_len
+    finally:
+        hook.detach()
+    return math.exp(total_nll / total_tok), total_tok
 
 
 def _mmlu_gsm8k_help(model: str) -> None:
@@ -97,13 +120,13 @@ def main() -> int:
     ap.add_argument("--skip-load", action="store_true", help="仅打印指引/校验 H2O 开关（环境自检）")
     args = ap.parse_args()
 
-    if args.mode == "bridge" and not _H2O_IMPLEMENTED:
-        print("⚠️ bridge 模式未接入真实 H2O/滑窗 attention。为避免假 PPL，本 runner 拒绝输出。")
+    if args.mode == "bridge" and not _TORCH_AVAILABLE:
+        print("⚠️ bridge 模式需 torch（真机 A800）。当前环境无 torch，无法构造真实 H2O hook，拒绝输出假 PPL。")
         _mmlu_gsm8k_help(args.model)
         return 1
 
     if args.skip_load:
-        print(f"[self-check] mode={args.mode} H2O_IMPLEMENTED={_H2O_IMPLEMENTED}")
+        print(f"[self-check] mode={args.mode} TORCH_AVAILABLE={_TORCH_AVAILABLE}")
         return 0
 
     from transformers import AutoModelForCausalLM, AutoTokenizer

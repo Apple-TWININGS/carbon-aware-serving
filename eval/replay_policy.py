@@ -44,6 +44,19 @@ def load_carbon(path: str) -> list[float]:
     return seq
 
 
+def _mean_power_from_log(path: str) -> float | None:
+    """从 collect_16s 的 power_log.csv（含校准）取平均功耗 W（真实 full 值）。"""
+    powers: list[float] = []
+    with open(path, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            p = r.get("power_w")
+            if p not in (None, ""):
+                powers.append(float(p))
+    if not powers:
+        return None
+    return sum(powers) / len(powers)
+
+
 def quantify_thresholds(carbon: list[float], low_q: float = 0.4, high_q: float = 0.9):
     """基于真实碳强度分位数标定阈值，替代论文的幻觉默认值 (200/400)。
 
@@ -127,7 +140,15 @@ def main() -> int:
     p.add_argument("--alpha", type=float, default=0.3)
     p.add_argument("--power-full", type=float, default=DEFAULT_POWER["full"])
     p.add_argument("--power-bridge", type=float, default=DEFAULT_POWER["bridge"])
+    p.add_argument("--power-log", help="可选：collect_16s 产出的 power_log.csv，用其 power_w 均值定 full 功耗")
     args = p.parse_args()
+
+    # 若给 power_log，用其真实均值覆盖 full 功耗（默认值 208.3W 是历史实测，这里直接用真机日志）。
+    if args.power_log and os.path.exists(args.power_log):
+        args.power_full = _mean_power_from_log(args.power_log)
+        if args.power_full:
+            print(f"[power] 从 {args.power_log} 得真实 full 功耗 = {args.power_full:.1f} W",
+                  file=sys.stderr)
 
     carbon = load_carbon(args.carbon)
     if args.th_low is None or args.th_high is None:
