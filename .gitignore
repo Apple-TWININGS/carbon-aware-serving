@@ -35,6 +35,8 @@ data_cache/
 !data/carbon/
 !data/carbon/*.csv
 !data/carbon/*.meta.json
+# 但 raw 下载源（如 EPA eGRID xlsx）是外部大文件，不入库
+data/carbon/raw/
 
 # 大文件格式：仅忽略「非 measurements」的部分（先忽略常见派生格式，按需追加）
 *.npz
