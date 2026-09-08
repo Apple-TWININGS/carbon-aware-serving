@@ -34,7 +34,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 # 半小时 = 1,800,000 ms（UK API 粒度）
 UK_STEP_MS = 30 * 60 * 1000
@@ -68,8 +68,6 @@ def fetch_uk(day: str) -> list[dict]:
     url = UK_BASE.format(day=day)
     data = _http_get_json(url).get("data", [])
     points = []
-    # 该日零点作为起点
-    t0 = datetime(int(day[:4]), int(day[5:7]), int(day[8:10]), tzinfo=timezone.utc)
     for i, row in enumerate(data):
         val = (row.get("intensity") or {}).get("actual")
         if val is None:

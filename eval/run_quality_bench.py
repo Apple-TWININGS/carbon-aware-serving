@@ -30,7 +30,6 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from casb.bridging.selector import select_keep_mask  # noqa: E402
 
 _WIKITEXT = "wikitext"
 
@@ -38,6 +37,7 @@ _WIKITEXT = "wikitext"
 def _ppl(model, tokenizer, texts, **attn_kw) -> tuple[float, int]:
     """在给定文本上算困惑度（滑动窗/H2O 通过 attn_kw 传 selector 参数）。"""
     import math
+
     import torch
 
     total_nll = 0.0
