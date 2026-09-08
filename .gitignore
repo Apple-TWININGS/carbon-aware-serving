@@ -1,0 +1,50 @@
+# ============================================================================
+# carbon-aware-serving — .gitignore
+#
+# 核心约定（复现凭证白名单）：
+#   data/measurements/**   MUST be tracked —— 这是"16秒原始日志 + 碳足迹"的复现命根子，
+#   同事拉下来要能直接跑回归测试。因此：
+#     - 绝不明文写 `*.csv` / `*.npy` 这种根级一刀切（会误伤子目录实验数据）；
+#     - 需要忽略原始/派生数据时，一律用「目录级」规则 + `!data/measurements/...` 显式放行。
+# ============================================================================
+
+# --- Byte-compiled / cache ---------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# --- pytest ------------------------------------------------------------------
+.pytest_cache/
+
+# --- 数据：目录级忽略 + 白名单放行 measurements ------------------------------
+# 原始下载（不可复现的外部数据，如 CAMELS、Elexon 原始导出）和派生结果：忽略
+data/raw/
+data/results/
+data_cache/
+
+# 但 measurements/ 下的复现凭证（power_log.csv / carbon_trace.csv / MANIFEST.json）
+# 必须入库。显式放行 e2e_smoke，防止后续有人加 `*.csv` 一刀切时误伤。
+!data/measurements/
+!data/measurements/e2e_smoke/
+!data/measurements/e2e_smoke/*.csv
+!data/measurements/e2e_smoke/MANIFEST.json
+
+# 大文件格式：仅忽略「非 measurements」的部分（先忽略常见派生格式，按需追加）
+*.npz
+*.hdf5
+*.pt
+*.ckpt
+
+# --- IDE / 环境 -------------------------------------------------------------
+.vscode/
+.idea/
+.env
+.venv/
+
+# --- 本地实验产物（绝不入库） ------------------------------------------------
+outputs/
+*.log
+*.tmp
+.DS_Store

@@ -1,0 +1,9 @@
+{
+  "input": "data/measurements/e2e_smoke/",
+  "n_samples": 159,
+  "interval_ms": 100,
+  "calibration_factor": 1.023,
+  "integrated_gco2e": 571.9509612251555,
+  "tokens": 1000000.0,
+  "gco2e_per_token": 0.0005719509612251556
+}

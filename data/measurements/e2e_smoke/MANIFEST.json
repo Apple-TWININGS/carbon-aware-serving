@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "sample_interval_ms": 100,
+  "duration_ms": 500,
+  "calibration_divisor": 1.023,
+  "carbon_alignment": "row_index",
+  "source": "synthetic_minimal_for_gitignore_validation"
+}

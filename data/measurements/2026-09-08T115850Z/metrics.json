@@ -1,0 +1,9 @@
+{
+  "input": "data/measurements/2026-09-08T115850Z",
+  "n_samples": 159,
+  "interval_ms": 100,
+  "calibration_factor": 1.023,
+  "integrated_gco2e": 557.5597371565117,
+  "tokens": 1000000.0,
+  "gco2e_per_token": 0.0005575597371565117
+}

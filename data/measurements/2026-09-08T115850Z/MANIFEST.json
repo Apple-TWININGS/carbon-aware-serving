@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "collection_utc": "2026-09-08T115850Z",
+  "duration_s": 16,
+  "interval_ms": 100,
+  "n_samples": 159,
+  "sampling_contract": {
+    "interval_ms": 100,
+    "note": "fixed 100ms"
+  },
+  "calibration": {
+    "factor": 1.023,
+    "description": "raw/1.023 = measured (+2.3% software overhead)"
+  },
+  "carbon": {
+    "profile": "adversarial_spike",
+    "value_gco2_kwh": 400.0,
+    "warning": "synthetic; replace with real grid trace for publication"
+  },
+  "environment": {
+    "load_type": "synthetic_sampler",
+    "gpu_indices": [
+      0
+    ],
+    "hostname": "sandbox"
+  },
+  "files": {
+    "power_log": "power_log.csv",
+    "carbon_trace": "carbon_trace.csv"
+  }
+}
