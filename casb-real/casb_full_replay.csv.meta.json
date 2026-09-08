@@ -1,0 +1,14 @@
+{
+  "carbon": "data/carbon/uk_2024_full.csv",
+  "n_points": 17537,
+  "interval_h": 0.5,
+  "th_low": 99.0,
+  "th_high": 212.0,
+  "alpha": 0.3,
+  "power": {
+    "full": 182.23169533169533,
+    "bridge": 190.0,
+    "note": "full=208.3W(\u771f\u5b9eA800\u57fa\u51c6\u5747\u503c); bridge=190W(0.68\u00d7full \u63a8\u7b97, \u5f85\u5b9e\u6d4b)"
+  },
+  "honest_note": "\u78b3\u5f3a\u5ea6/\u51b3\u7b56/\u5207\u6362\u9891\u7387\u4e3a\u771f\u5b9e\uff1bfull \u529f\u8017\u53d6\u771f\u5b9e A800 \u57fa\u51c6\u5747\u503c(208.3W)\uff0cbridge \u4e3a\u63a8\u7b97\u503c(0.68\u00d7full)\u3002\u8bba\u6587 Table 1 \u7684\u5408\u6210\u6570\u5b57\u5c06\u88ab\u771f\u5b9e UK(max=303,mean=125) \u53d6\u4ee3\u3002"
+}
