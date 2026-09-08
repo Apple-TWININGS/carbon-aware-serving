@@ -149,7 +149,6 @@ def main() -> int:
         if args.power_full:
             print(f"[power] 从 {args.power_log} 得真实 full 功耗 = {args.power_full:.1f} W",
                   file=sys.stderr)
-
     carbon = load_carbon(args.carbon)
     if args.th_low is None or args.th_high is None:
         auto_low, auto_high = quantify_thresholds(carbon)

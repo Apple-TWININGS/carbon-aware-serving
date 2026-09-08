@@ -60,10 +60,24 @@ else
 fi
 
 # ---- 3) 离线回放：真实碳强度 + 真实功耗 -> Table 1 数字 ----
-echo "==> 3/4 离线回放（真实碳强度 $CARBON_CSV）..."
+echo "==> 3/4 离线回放（真实碳强度 $CARBON_CSV + 刚采集的真实功耗）..."
 if [ -f "$CARBON_CSV" ]; then
-  "$PY" eval/replay_policy.py --carbon "$CARBON_CSV" \
-      --out data/results/casb_full_replay.csv 2>&1 | sed 's/^/     /'
+  # 找出 collect_16s 刚产出的最新测量目录，把真实 power_log 喂给回放
+  POWER_LOG=""
+  LATEST_MEAS=$(ls -1dt data/measurements/*/ 2>/dev/null | head -1)
+  if [ -n "$LATEST_MEAS" ] && [ -f "${LATEST_MEAS}power_log.csv" ]; then
+    POWER_LOG="${LATEST_MEAS}power_log.csv"
+    echo "     使用真实功耗: $POWER_LOG"
+  fi
+  # 仅当拿到真实 power_log 才传 --power-log（避免空串被 argparse 拒绝）
+  if [ -n "$POWER_LOG" ]; then
+    "$PY" eval/replay_policy.py --carbon "$CARBON_CSV" \
+        --power-log "$POWER_LOG" \
+        --out data/results/casb_full_replay.csv 2>&1 | sed 's/^/     /'
+  else
+    "$PY" eval/replay_policy.py --carbon "$CARBON_CSV" \
+        --out data/results/casb_full_replay.csv 2>&1 | sed 's/^/     /'
+  fi
 else
   echo "     ⚠️ 未找到 $CARBON_CSV，先跑 scripts/fetch_carbon.py --source uk --year 2024"
 fi
