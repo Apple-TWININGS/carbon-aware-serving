@@ -93,16 +93,61 @@ def get_call_count() -> int:
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                                  dropout=0.0, scaling=None, is_causal=None,
                                  position_bias=None, **kwargs):
-    # ===== 【什么都不做，直接返回原始实现】=====
-    from transformers.integrations.sdpa_attention import sdpa_attention_forward
-    out, _ = sdpa_attention_forward(
-        module, query, key, value,
-        attention_mask=attention_mask,
-        dropout=dropout,
-        scaling=scaling,
-        is_causal=is_causal,
-        position_bias=position_bias,
-        **kwargs
+    """稀疏 attention（真跳块，用加法 -65504 mask，FP16 安全）。
+
+    用 _sasa_bool（含增量解码 offset 因果）构造稀疏 mask（窗口近邻 + 保底），
+    然后走 SDPA（is_causal=False，靠 mask 表达因果）。远块被 -65504 压低。
+    若窗口 >= 序列长（或 window<=0），退化到原生 sdpa_attention_forward（= full）。
+    """
+    if scaling is None:
+        scaling = query.shape[-1] ** -0.5
+    _CALL_COUNT[0] += 1
+
+    # GQA 对齐
+    q_heads = query.shape[1]
+    kv_heads = key.shape[1]
+    if kv_heads != q_heads and (q_heads % kv_heads == 0):
+        g = q_heads // kv_heads
+        key = key.repeat_interleave(g, dim=1)
+        value = value.repeat_interleave(g, dim=1)
+
+    Nq = query.shape[2]
+    Nk = key.shape[2]
+    nwin = int(getattr(module, "dsa_window", 0)) or 0
+    remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
+
+    # 窗口足够大（覆盖全部）或 window=0（关闭稀疏）→ 退化到原生 full
+    if nwin <= 0 or nwin >= Nk:
+        from transformers.integrations.sdpa_attention import sdpa_attention_forward
+        out, _ = sdpa_attention_forward(
+            module, query, key, value,
+            attention_mask=attention_mask, dropout=dropout,
+            scaling=scaling, is_causal=is_causal, position_bias=position_bias, **kwargs)
+        return out, None
+
+    # 稀疏：加法 -65504 mask（FP16 安全，避免 -inf 溢出）
+    keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
+    add = torch.zeros(Nq, Nk, dtype=query.dtype, device=query.device)
+    add[~keep] = -65504.0
+    # 若父层给了 attention_mask（含 causal/padding），合并（同样 -65504）
+    if attention_mask is not None:
+        try:
+            if attention_mask.dtype == torch.bool:
+                parent = torch.where(attention_mask, 0.0, -65504.0).to(query.dtype)
+            else:
+                parent = attention_mask.to(query.dtype)
+            add = add.unsqueeze(0).unsqueeze(0) + parent
+            attn_mask = add.contiguous()
+        except Exception:
+            attn_mask = add[None, None].expand(query.shape[0], query.shape[1], Nq, Nk).contiguous()
+    else:
+        attn_mask = add[None, None].expand(query.shape[0], query.shape[1], Nq, Nk).contiguous()
+
+    out = F.scaled_dot_product_attention(
+        query, key, value, attn_mask=attn_mask,
+        dropout_p=dropout if module.training else 0.0,
+        is_causal=False,  # 因果已由 mask 表达
+        scale=float(scaling),
     )
     return out, None
 
