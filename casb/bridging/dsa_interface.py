@@ -54,6 +54,15 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     """与 sdpa_attention_forward 签名一致的稀疏 attention。真跳过被 -inf 屏蔽的块。"""
     if scaling is None:
         scaling = query.shape[-1] ** -0.5
+    # GQA 处理：Qwen2 下 query 头数(H)可能 > key/value 头数(KVH)。SDPA 不自动做 GQA，
+    # 需先把 key/value repeat 到 query 的 head 数，否则报 "H vs KVH 不匹配"。
+    q_heads = query.shape[1]
+    kv_heads = key.shape[1]
+    if kv_heads != q_heads and (q_heads % kv_heads == 0):
+        g = q_heads // kv_heads
+        key = key.repeat_interleave(g, dim=1)
+        value = value.repeat_interleave(g, dim=1)
+
     B, H, N, D = query.shape
     # 用我们自己的稀疏 mask（含因果+局部窗+远程），显式 (B,H,N,N)，不再叠加传入 mask 避免形状冲突
     attn_mask = _sasa_mask(N, module.dsa_window, module.dsa_remote_blocks,
