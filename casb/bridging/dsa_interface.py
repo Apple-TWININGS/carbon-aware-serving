@@ -194,7 +194,9 @@ def register_dsa_sparse_attn(window: int = 16, remote_blocks: int = 2,
     if not _HF_OK:
         raise RuntimeError(f"transformers attention_interface 不可用: {_HF_ERR}")
 
-    ALL_ATTENTION_FUNCTIONS.register(register_key, dsa_sparse_attention_forward)
+    # 用字典赋值注册（你诊断验证可靠的方式）。register() 在 transformers 5.16.1 可能不生效，
+    # 导致 get_interface('dsa_sparse', eager) 回退到 eager，DSA 从未被调用（PPL 崩的根源）。
+    ALL_ATTENTION_FUNCTIONS[register_key] = dsa_sparse_attention_forward
     # dsa_sparse_attention_forward 读 module.dsa_window / module.dsa_remote_blocks，
     # 换层后需在模块上设这两个参数（见 dsa_bridge._set_dsa_params）。
     return True
