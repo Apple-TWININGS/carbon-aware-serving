@@ -79,10 +79,14 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
 
     if kernel == "triton":
         try:
-            from triton_dsa_attention import dsa_band_attention  # 顶层可 import（/root/autodl-tmp 下）
+            from triton_dsa_attention import (
+                dsa_band_attention,  # 顶层可 import（/root/autodl-tmp 下）
+            )
         except Exception:
             try:
-                from bigmodel.dsa_attention.triton_dsa_attention import dsa_band_attention  # DSA 项目路径
+                from bigmodel.dsa_attention.triton_dsa_attention import (
+                    dsa_band_attention,  # DSA 项目路径
+                )
             except Exception:
                 dsa_band_attention = None
         if dsa_band_attention is not None:
