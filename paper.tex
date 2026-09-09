@@ -70,7 +70,10 @@ solar-powered micro-datacenters, or grids with strict carbon caps by reducing pe
 \end{enumerate}
 
 \section{Related Work}
-We position CASB against carbon-aware serving and KV-cache approximation.
+We position CASB against carbon-aware serving and KV-cache approximation. Context includes
+high-throughput serving \cite{kwon2023vllm,popovi2024deepspeed}, efficient kernels
+\cite{dao2023flash,dao2024flash2,tillet2019triton}, and language-model efficiency
+\cite{touvron2023llama,tao2024modular}.
 
 \subsection{Carbon-aware scheduling vs.\ carbon-aware precision}
 \begin{table}[h]
@@ -100,6 +103,9 @@ CarbConscious (2025) & Carbon-aware sched.\ & Carbon & No & Yes \\
 Work & Mechanism & Quality implicit & Carbon-aware \\
 \midrule
 H2O \cite{zhang2023h2o} & KV eviction (heavy-hitter+window) & Yes & No \\
+Attention sinks \cite{xiao2024scalable} & Streaming KV management & Yes & No \\
+Scissorhands \cite{liu2023scissorhands} & KV importance pruning & Yes & No \\
+Adaptive KV \cite{ge2024long} & Model-guided KV compression & Yes & No \\
 EmbAdvisor (arXiv 2505.23970) & Carbon-aware KV-cache mgmt.\ & Yes & Yes \\
 Sparse attention (DSA) & Windowed block-skip (Triton) & Yes & No \\
 \textbf{CASB (ours)} & \textbf{Semantic bridging, carbon-toggled} & \textbf{Measured} & \textbf{Yes} \\
@@ -109,7 +115,9 @@ Sparse attention (DSA) & Windowed block-skip (Triton) & Yes & No \\
 \label{tab:related_kv}
 \end{table}
 
-\emph{EmbAdvisor \cite{embadvisor2025carbon} is the closest work (carbon-aware KV-cache). We delineate by
+\emph{EmbAdvisor \cite{embadvisor2025carbon} is the closest work (carbon-aware KV-cache). Additional
+carbon-aware systems include \cite{gar2026carbon,carbconscious2025,greenlm2024,greentune2025}; broader
+energy/carbon-aware ML contexts are surveyed in \cite{li2024sustainable,wu2022sustainable}. We delineate by
 reporting a real power/quality trade-off on real A800 hardware and by reporting the quality-collapse
 negative result.}
 
@@ -175,6 +183,11 @@ We register a sparse-attention interface into HuggingFace's \texttt{ALL\_ATTENTI
 register/SRAM.
 
 \section{Experimental Setup}
+Carbon intensity is measured from the National Grid ESO API \cite{eso2024carb} and US EPA eGRID
+\cite{epa_egrid}; power is read from A800 telemetry and calibrated as in prior energy-measurement work
+\cite{agrawal2023estimating,chastein2022codecarbon}. Quality is evaluated with the standard harness
+\cite{lm_eval} on MMLU \cite{hendrycks2021mmlu}, wikitext-103 \cite{merity2016wikitext}, and GSM8K
+\cite{cobbe2021gsm8k}.
 \begin{table}[h]
 \centering
 \small

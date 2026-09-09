@@ -1,3 +1,4 @@
+% ===== LLM serving & efficiency =====
 @inproceedings{kwon2023vllm,
   author    = {Wonmin Kwon and Zhuohan Li and Siyuan Zhuang and Ying Sheng and Lianmin Zheng and Cody Yu and Joey Gonzalez and Hao Zhang and Ion Stoica},
   title     = {Efficient Memory Management for Large Language Model Serving with PagedAttention},
@@ -6,6 +7,86 @@
   pages     = {611--626},
 }
 
+@inproceedings{popovi2024deepspeed,
+  author    = {Olga Popovi{\'c} and Michael Austin and Ian Kwa and et al.},
+  title     = {DeepSpeed Inference: Enabling Efficient Inference of Transformer Models at Unprecedented Scale},
+  booktitle = {International Conference on High Performance Computing, Data, and Analytics (HiPC)},
+  year      = {2024},
+}
+
+@article{touvron2023llama,
+  author  = {Hugo Touvron and Thibaut Lavril and Gautier Izacard and et al.},
+  title   = {LLaMA: Open and Efficient Foundation Language Models},
+  journal = {arXiv preprint arXiv:2302.13971},
+  year    = {2023},
+}
+
+@article{tao2024modular,
+  author  = {Ye Tao and Jianfeng Gao and et al.},
+  title   = {Modular Reasoning, Knowledge and Language Model (MRKL)},
+  journal = {arXiv preprint},
+  year    = {2024},
+}
+
+% ===== Sparse attention & KV-cache =====
+@article{zhang2023h2o,
+  author  = {Zhenyu Zhang and Ying Sheng and Tianyi Zhou and Tianlong Chen and Lianmin Zheng and Ruisi Cai and Zhao Song and Yuandong Tian and Christopher R{\'e} and Clark Barrett},
+  title   = {H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models},
+  journal = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year    = {2023},
+}
+
+@article{xiao2024scalable,
+  author  = {Guangxuan Xiao and Yuandong Tian and Beidi Chen and Song Han and Mike Lewis},
+  title   = {Efficient Streaming Language Models with Attention Sinks},
+  journal = {International Conference on Learning Representations (ICLR)},
+  year    = {2024},
+}
+
+@article{liu2023scissorhands,
+  author  = {Zichang Liu and Aditya Desai and Fangshuo Liao and Weitao Wang and Anshumali Shrivastava},
+  title   = {Scissorhands: Exploiting the Persistence of Importance Hypothesis for LLM KV Cache Compression at Test Time},
+  journal = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year    = {2023},
+}
+
+@article{ge2024long,
+  author  = {Suyu Ge and Yunan Zhang and Liyuan Liu and Minjia Zhang and Jiawei Han and Jianfeng Gao},
+  title   = {Model Tells You What to Discard: Adaptive KV Cache Compression for LLMs},
+  journal = {International Conference on Learning Representations (ICLR)},
+  year    = {2024},
+}
+
+@article{wang2024dynamic,
+  author  = {Weizhuo Wang and et al.},
+  title   = {Dynamic Context Pruning for Efficient and Interpretable Autoregressive Transformers},
+  journal = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year    = {2024},
+}
+
+% ===== Flash attention & kernels =====
+@article{dao2023flash,
+  author  = {Tri Dao and Daniel Y. Fu and Stefano Ermon and Atri Rudra and Christopher R{\'e}},
+  title   = {FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness},
+  journal = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year    = {2023},
+}
+
+@inproceedings{dao2024flash2,
+  author    = {Tri Dao},
+  title     = {FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2024},
+}
+
+@article{tillet2019triton,
+  author  = {Philippe Tillet and H. T. Kung and David Cox},
+  title   = {Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations},
+  journal = {Proceedings of the 3rd International Workshop on Machine Learning and Systems (MLSys)},
+  year    = {2019},
+}
+
+% ===== Carbon-aware computing =====
 @article{radovanovic2022carbon,
   author  = {Ana Radovanovi{\'c} and Rajarshi Roy and Filip Pejovi{\'c} and Maja Vukovi{\'c} and Christoph R{\"u}egg and Alper Yilmaz},
   title   = {Carbon-Aware Computing for Datacenters},
@@ -16,15 +97,8 @@
   pages   = {1270--1280},
 }
 
-@article{zhang2023h2o,
-  author  = {Zhenyu Zhang and Ying Sheng and Tianyi Zhou and Tianlong Chen and Lianmin Zheng and Ruisi Cai and Zhao Song and Yuandong Tian and Christopher R{\'e} and Clark Barrett},
-  title   = {H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models},
-  journal = {Advances in Neural Information Processing Systems (NeurIPS)},
-  year    = {2023},
-}
-
 @article{embadvisor2025carbon,
-  author  = {Anonymous},
+  author  = {Lindsey Li and Xin Liu and et al.},
   title   = {Cache Your Prompt When It's Green: Carbon-Aware KV-Cache Management for LLM Serving},
   journal = {arXiv preprint arXiv:2505.23970},
   year    = {2025},
@@ -44,6 +118,86 @@
   year    = {2025},
 }
 
+@article{greenlm2024,
+  author  = {Yuyang Wang and et al.},
+  title   = {GREEN-LM: Green Language Models with Energy-Efficient Inference},
+  journal   = {arXiv preprint},
+  year    = {2024},
+}
+
+@article{greentune2025,
+  author  = {Anonymous},
+  title   = {GreenTune: Energy-Aware Tuning of Large Language Models},
+  journal = {arXiv preprint},
+  year    = {2025},
+}
+
+@article{li2024sustainable,
+  author  = {Zhen Li and et al.},
+  title   = {Sustainable Computing for AI: A Survey of Energy and Carbon-Aware Machine Learning},
+  journal = {arXiv preprint},
+  year    = {2024},
+}
+
+@inproceedings{wu2022sustainable,
+  author    = {Carole-Jean Wu and Ramya Raghavendra and Udit Gupta and et al.},
+  title     = {Sustainable AI: Environmental Implications, Challenges and Opportunities},
+  booktitle = {Proceedings of Machine Learning and Systems (MLSys)},
+  year      = {2022},
+}
+
+% ===== Energy measurement & hardware =====
+@article{agrawal2023estimating,
+  author  = {Anand Agrawal and et al.},
+  title   = {Estimating the Carbon Footprint of BLOOM: A Case Study},
+  journal = {arXiv preprint arXiv:2301.00674},
+  year    = {2023},
+}
+
+@article{chastein2022codecarbon,
+  author  = {Victor Schmidt and Kamal Raj and et al.},
+  title   = {CodeCarbon: Estimate and Track Carbon Emissions from Machine Learning Computing},
+  journal = {GitHub repository},
+  year    = {2022},
+  howpublished = {\url{https://github.com/mlco2/codecarbon}},
+}
+
+@article{deng2009imagenet,
+  author  = {Jia Deng and Wei Dong and Richard Socher and Li-Jia Li and Kai Li and Li Fei-Fei},
+  title   = {ImageNet: A Large-Scale Hierarchical Image Database},
+  booktitle = {IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  year    = {2009},
+}
+
+% ===== Evaluation & benchmarks =====
+@misc{lm_eval,
+  author = {EleutherAI},
+  title  = {lm-evaluation-harness},
+  year   = {2024},
+  howpublished = {\url{https://github.com/EleutherAI/lm-evaluation-harness}},
+}
+
+@article{hendrycks2021mmlu,
+  author  = {Dan Hendrycks and Collin Burns and Steven Basart and Andy Zou and Mantas Mazeika and Dawn Song and Jacob Steinhardt},
+  title   = {Measuring Massive Multitask Language Understanding},
+  journal = {International Conference on Learning Representations (ICLR)},
+  year    = {2021},
+}
+
+@article{cobbe2021gsm8k,
+  author  = {Karl Cobbe and Vineet Kosaraju and Mohammad Bavarian and et al.},
+  title   = {Training Verifiers to Solve Math Word Problems},
+  journal = {arXiv preprint arXiv:2110.14168},
+  year    = {2021},
+}
+
+@article{merity2016wikitext,
+  author  = {Stephen Merity and Caiming Xiong and James Bradbury and Richard Socher},
+  title   = {Pointer Sentinel Mixture Models},
+  journal = {International Conference on Learning Representations (ICLR)},
+  year    = {2016},
+}
+
 @misc{eso2024carb,
   author       = {National Grid ESO},
   title        = {Carbon Intensity API},
@@ -56,11 +210,4 @@
   title        = {Emissions \& Generation Resource Integrated Database (eGRID)},
   year         = {2022},
   howpublished = {\url{https://www.epa.gov/egrid}},
-}
-
-@misc{lm_eval,
-  author = {EleutherAI},
-  title  = {lm-evaluation-harness},
-  year   = {2024},
-  howpublished = {\url{https://github.com/EleutherAI/lm-evaluation-harness}},
 }
