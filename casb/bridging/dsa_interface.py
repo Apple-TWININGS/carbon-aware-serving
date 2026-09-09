@@ -59,10 +59,14 @@ def _sasa_mask(Nq: int, Nk: int, window: int, remote_blocks: int, device, dtype,
 def _sasa_bool(Nq: int, Nk: int, window: int, remote_blocks: int, device) -> torch.Tensor:
     """布尔 sparse mask (Nq,Nk)：True=attend, False=屏蔽。
 
-    处理增量解码（KV cache，Nk >= Nq）：query i 的绝对位置 = Nk-Nq+i，
-    因果要求 query i 只能看 key j <= (Nk-Nq+i)。修复之前 Nq=1,Nk=4096 时
-    i=0 导致 causal 恒 False/看未来 token 的泄露 bug。
+    规则（大帝）：序列长度 <= window 时，直接全连接（全 True），不做稀疏化，
+    避免 mask 边界 bug / 数值漂移（window 大时 PPL 应 = full）。
+    处理增量解码（KV cache，Nk >= Nq）：query i 的绝对位置 = Nk-Nq+i。
     """
+    if Nk <= window:
+        # 序列太短（<= window），全连接（不做稀疏）
+        return torch.ones(Nq, Nk, dtype=torch.bool, device=device)
+
     i = torch.arange(Nq, device=device)[:, None]
     j = torch.arange(Nk, device=device)[None, :]
     local = torch.abs(i - j) <= window
