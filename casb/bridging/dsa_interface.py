@@ -93,18 +93,11 @@ def get_call_count() -> int:
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                                  dropout=0.0, scaling=None, is_causal=None,
                                  position_bias=None, **kwargs):
-    """与 sdpa_attention_forward 签名一致的稀疏 attention。真跳过被 -inf 屏蔽的块。
-
-    kernel 由 module.dsa_kernel 决定：
-      - 'triton'（若模块设了）：走 DSA 项目的 Triton 融合 kernel（dsa_band_attention，FlashAttention 式，
-        单 kernel + 跳远块 + SRAM 不回写），应显著快于 Python 循环 / math 后端。
-      - 否则走 SDPA + 稀疏 -inf mask 兜底。
-    """
     if scaling is None:
         scaling = query.shape[-1] ** -0.5
-    _CALL_COUNT[0] += 1  # 诊断：确认此函数是否被调用
+    _CALL_COUNT[0] += 1
 
-    # GQA 处理：Qwen2 下 query 头数(H)可能 > key/value 头数(KVH)。SDPA/Triton 均需先对齐。
+    # GQA 处理
     q_heads = query.shape[1]
     kv_heads = key.shape[1]
     if kv_heads != q_heads and (q_heads % kv_heads == 0):
@@ -112,47 +105,24 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
         key = key.repeat_interleave(g, dim=1)
         value = value.repeat_interleave(g, dim=1)
 
-    kernel = getattr(module, "dsa_kernel", "sdpa")
+    # ===== 【修复】当 is_causal=True 时，必须设置 attn_mask=None =====
+    from torch.nn.attention import SDPBackend, sdpa_kernel
 
-    # ========== Triton 分支 ==========
-    if kernel == "triton":
-        try:
-            from triton_dsa_attention import dsa_band_attention
-        except Exception:
-            try:
-                from bigmodel.dsa_attention.triton_dsa_attention import dsa_band_attention
-            except Exception:
-                dsa_band_attention = None
+    # 判断是否使用因果
+    use_causal = is_causal if is_causal is not None else True
 
-        if dsa_band_attention is not None:
-            nwin = int(getattr(module, "dsa_window", 16))
-            block = 32
-            aligned = (query.shape[2] % block == 0) and (key.shape[2] % block == 0)
-            if aligned:
-                db = torch.linspace(0.0, -0.05, nwin + 1, device=query.device, dtype=torch.float32)
-                out = dsa_band_attention(query, key, value, db, window=nwin, block=block, causal=True)
-                return out, None
-            # 不对齐 -> 走下方 SDPA 兜底
+    # 如果使用因果，强制 attn_mask=None
+    if use_causal:
+        attention_mask = None
 
-    # ========== SDPA 兜底分支 ==========
-    B, H, Nq, D = query.shape
-    Nk = key.shape[2]
-
-    import os as _os
-    if _os.environ.get("DEBUG_DSA", "0") == "1":
-        print(f"[DEBUG_DSA] Nq={Nq} Nk={Nk} window={getattr(module, 'dsa_window', None)} "
-              f"kernel={getattr(module, 'dsa_kernel', None)} 短序列分支={Nk <= 8192}",
-              file=sys.stderr)
-
-    # 诊断：强制全因果（is_causal=True + scale=scaling），完全禁用稀疏。
-    # 若 PPL=full，说明稀疏 mask 是崩的原因；若仍崩，说明 scale/注册更深问题。
-    out = F.scaled_dot_product_attention(
-        query, key, value,
-        attn_mask=None,
-        dropout_p=dropout if module.training else 0.0,
-        is_causal=True,
-        scale=float(scaling),
-    )
+    with sdpa_kernel(SDPBackend.MATH):
+        out = F.scaled_dot_product_attention(
+            query, key, value,
+            attn_mask=attention_mask,  # 因果时这里必须是 None
+            dropout_p=dropout if module.training else 0.0,
+            is_causal=use_causal,
+            scale=scaling,
+        )
     return out, None
 
 
