@@ -71,6 +71,13 @@ def _sasa_bool(Nq: int, Nk: int, window: int, remote_blocks: int, device) -> tor
     return keep
 
 
+_CALL_COUNT = [0]  # 诊断用：dsa_sparse_attention_forward 被调用次数
+
+
+def get_call_count() -> int:
+    return _CALL_COUNT[0]
+
+
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                                  dropout=0.0, scaling=None, is_causal=None,
                                  position_bias=None, **kwargs):
@@ -83,6 +90,7 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     """
     if scaling is None:
         scaling = query.shape[-1] ** -0.5
+    _CALL_COUNT[0] += 1  # 诊断：确认此函数是否被调用
 
     # GQA 处理：Qwen2 下 query 头数(H)可能 > key/value 头数(KVH)。SDPA/Triton 均需先对齐。
     q_heads = query.shape[1]
