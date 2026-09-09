@@ -136,18 +136,24 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     add = torch.zeros(Nq, Nk, dtype=query.dtype, device=query.device)
     add[~keep] = -65504.0
     # 若父层给了 attention_mask（含 causal/padding），合并（同样 -65504）
+    # 关键：显式把 parent 对齐到 (B,H,Nq,Nk)，避免广播把 Nq 维错展开成 Nk（大帝定位的 bug）。
+    B, H = query.shape[0], query.shape[1]
+    attn_mask = add[None, None].expand(B, H, Nq, Nk).contiguous()  # (B,H,Nq,Nk)
     if attention_mask is not None:
         try:
-            if attention_mask.dtype == torch.bool:
-                parent = torch.where(attention_mask, 0.0, -65504.0).to(query.dtype)
-            else:
-                parent = attention_mask.to(query.dtype)
-            add = add.unsqueeze(0).unsqueeze(0) + parent
-            attn_mask = add.contiguous()
+            pm = attention_mask
+            if pm.dtype == torch.bool:
+                pm = torch.where(pm, 0.0, -65504.0)
+            pm = pm.to(query.dtype)
+            # 展平/对齐到 (B,H,Nq,Nk) 或 (B,1,Nq,Nk)；确保最后一维 Nk，倒数第二维 Nq
+            if pm.ndim == 3:
+                pm = pm.unsqueeze(1)          # (B,Nq,Nk) -> (B,1,Nq,Nk)
+            elif pm.ndim == 2:
+                pm = pm[None, None, :, :]     # (Nq,Nk) -> (1,1,Nq,Nk)
+            attn_mask = attn_mask + pm        # 广播到 (B,H,Nq,Nk)
+            attn_mask = attn_mask.contiguous()
         except Exception:
-            attn_mask = add[None, None].expand(query.shape[0], query.shape[1], Nq, Nk).contiguous()
-    else:
-        attn_mask = add[None, None].expand(query.shape[0], query.shape[1], Nq, Nk).contiguous()
+            pass  # 父层合并失败就只用 DSA mask
 
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
