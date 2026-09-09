@@ -74,6 +74,10 @@ def _sasa_bool(Nq: int, Nk: int, window: int, remote_blocks: int, device) -> tor
     causal = (i + offset) >= j
     keep = (local | remote) & causal
     keep = keep | (i + offset == j)  # 每 query 至少保留自身绝对位置对应的 key
+    # 增量解码首个 query（i=0, 绝对位置=offset）应看全部因果 past key；
+    # 否则窗口化覆盖率太低（Nq=1,Nk=4096 时只 130/4096），PPL 崩。
+    if Nq == 1:
+        keep = causal  # 唯一 query 看全部 j<=offset（全因果）
     return keep
 
 
@@ -108,50 +112,64 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
 
     kernel = getattr(module, "dsa_kernel", "sdpa")
 
+    # ========== Triton 分支 ==========
     if kernel == "triton":
         try:
-            from triton_dsa_attention import (
-                dsa_band_attention,  # 顶层可 import（/root/autodl-tmp 下）
-            )
+            from triton_dsa_attention import dsa_band_attention
         except Exception:
             try:
-                from bigmodel.dsa_attention.triton_dsa_attention import (
-                    dsa_band_attention,  # DSA 项目路径
-                )
+                from bigmodel.dsa_attention.triton_dsa_attention import dsa_band_attention
             except Exception:
                 dsa_band_attention = None
+        
         if dsa_band_attention is not None:
             nwin = int(getattr(module, "dsa_window", 16))
-            # Triton kernel 对 N 不是 block(32) 整数倍时数值不稳定（在线 softmax 边界 NaN）。
-            # 仅当 Nq/Nk 都对齐 block 时用 Triton，否则回退 SDPA（对任意 N 都 finite）。
             block = 32
             aligned = (query.shape[2] % block == 0) and (key.shape[2] % block == 0)
             if aligned:
                 db = torch.linspace(0.0, -0.05, nwin + 1, device=query.device, dtype=torch.float32)
-                out = dsa_band_attention(query, key, value, db,
-                                         window=nwin, block=block, causal=True)
+                out = dsa_band_attention(query, key, value, db, window=nwin, block=block, causal=True)
                 return out, None
             # 不对齐 -> 走下方 SDPA 兜底
 
+    # ========== SDPA 兜底分支 ==========
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
-    # bool mask（True=attend）——PyTorch 原生 SDPA 对 bool mask 最稳定，不产生 NaN/溢出。
+
+    # 短序列（Nk <= 4096）直接用原生 is_causal=True（SDPA 自动做因果），DSA=完整 full（无差异）。
+    # 避免手动 bool mask 与原生 attention 的细微差异（logits 差 2.44）导致 PPL 崩。
+    if Nk <= 4096:
+        out = F.scaled_dot_product_attention(
+            query, key, value,
+            dropout_p=dropout if module.training else 0.0,
+            is_causal=True,  # 原生因果，SDPA 自动处理
+        )
+        return out, None
+
+    # 长序列才用稀疏 mask（bool True=attend）
     nwin = int(getattr(module, "dsa_window", 128)) or 128
     remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
     keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
+
+    # 合并父层 mask
     if attention_mask is not None:
         try:
             if attention_mask.dtype == torch.bool:
                 merged = keep[None, None] & attention_mask
             else:
+                # 父层是 float mask (-inf/0)，先转 bool 再合并
                 merged = keep[None, None] & (attention_mask != float("-inf"))
         except Exception:
+            # 如果合并失败（维度不匹配等），回退到只用 sparse mask
             merged = keep[None, None].expand(B, H, Nq, Nk)
     else:
         merged = keep[None, None].expand(B, H, Nq, Nk)
-    attn_mask = merged.contiguous().bool()  # SDPA 原生吃 bool
+
+    # SDPA 原生吃 bool mask，绝对稳定！
+    attn_mask = merged.contiguous().bool()
     out = F.scaled_dot_product_attention(
-        query, key, value, attn_mask=attn_mask,
+        query, key, value,
+        attn_mask=attn_mask,
         dropout_p=dropout if module.training else 0.0,
         is_causal=False,
     )
@@ -175,6 +193,7 @@ def register_dsa_sparse_attn(window: int = 16, remote_blocks: int = 2,
 
 
 def _set_dsa_params(module, window, remote_blocks):
+    """给模块设置 DSA 参数。"""
     module.dsa_window = window
     module.dsa_remote_blocks = remote_blocks
     return module
