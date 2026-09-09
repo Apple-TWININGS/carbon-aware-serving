@@ -56,7 +56,7 @@ def block_sparse_attention(Q, K, V, mask, block_size=64, scale=None):
             v = V[:, :, j0:j1, :]
             S = (q @ k.transpose(-1, -2)) * scale
             bm = mask[i0:i1, j0:j1][None, None, :, :]
-            S = torch.where(bm, S, torch.tensor(-1e9, dtype=S.dtype, device=S.device))
+            S = torch.where(bm, S, torch.tensor(-65504.0, dtype=S.dtype, device=S.device))
             m_prev = m[:, :, i0:i1]
             m_new = torch.maximum(m_prev, S.max(dim=-1).values)
             p = torch.exp(S - m_new.unsqueeze(-1))
