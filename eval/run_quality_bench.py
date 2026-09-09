@@ -80,7 +80,8 @@ def _ppl_bridge(model, tokenizer, texts, k_h2o=512, window=2048, sink=4) -> tupl
             for txt in texts:
                 out, seq_len = apply_bridge_mask(model, tokenizer, txt,
                                                  k_h2o=k_h2o, sink=sink,
-                                                 max_len=2048, device=model.device)
+                                                 max_len=2048, device=model.device,
+                                                 mode="bool_mask")  # A 路：HF bool mask
                 total_nll += out.loss.item() * seq_len
                 total_tok += seq_len
     finally:

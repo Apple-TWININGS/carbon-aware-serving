@@ -78,34 +78,46 @@ def build_bridge_mask(n: int, k_h2o: int = 512, sink: int = 4,
 
 
 def apply_bridge_mask(model, tokenizer, text, k_h2o=512, sink=4,
-                      max_len=2048, device=None) -> dict:
-    """用 bridge mask 跑一次前向，返回 loss 相关中间量（供 PPL 计算）。
+                      max_len=2048, device=None, mode="bool_mask") -> dict:
+    """用 bridge 稀疏 mask 跑一次前向，返回 loss 相关中间量（供 PPL 计算）。
 
-    强制 eager attention（HF 的 4D attention_mask 只在 eager 下按 raw 使用；
-    sdpa/full 会重解释或丢弃）。Qwen2 等 CausalLM 支持 _attn_implementation='eager'。
-    mask 的 dtype 取模型权重 dtype，避免 bias/query dtype 不匹配。
+    两种实现（Qwen2 对 additive 4D float mask 兼容性差，故用 bool mask 走 HF 原生路径）：
+      mode="bool_mask"（默认，A 路）：给模型一个 (batch=1, 1, seq, seq) 的 **bool** attention_mask，
+          True=保留/attend，False=屏蔽。HF 会用 -inf/+0 自动转换并加因果。这是标准做法，最可能生效。
+      mode="eager_float"（B 路备选）：保留旧的 additive float(-1e4) 4D mask + 强制 eager。
+
+    诚实边界：本机仅用 tiny-gpt2 验证逻辑；Qwen2 架构需在 A800 实测确认 mask 真生效
+    （判定标准：bridge PPL 应 > full PPL，且非 NaN）。
     """
 
     if device is None:
         device = next(model.parameters()).device
-    model_dtype = next(model.parameters()).dtype  # 取模型权重 dtype
+    model_dtype = next(model.parameters()).dtype
 
     enc = tokenizer(text, return_tensors="pt", truncation=True, max_length=max_len)
     input_ids = enc["input_ids"].to(device)
     n = input_ids.shape[1]
 
-    bmask = build_bridge_mask(n, k_h2o=k_h2o, sink=sink, device=device, dtype=model_dtype)
+    # keep 的布尔形式 (N,N)：True=保留(key 可 attend)，False=屏蔽
+    keep = build_bridge_bool_keep(n, k_h2o=k_h2o, sink=sink, device=device)
 
-    # 关键：强制 eager（HF 4D mask 仅 eager 按原样消费）。同时在 model 和 config 上设，
-    # 因为部分层 forward 时读 config._attn_implementation。
-    for holder in (model, getattr(model, "config", None)):
-        try:
-            holder._attn_implementation = "eager"
-        except Exception:
-            pass
-
-    # 4D mask: (batch=1, head=1, q, k)。HF eager 通常接受 (b,1,q,k)。
-    attn_mask = bmask[None, None, :, :]  # (1,1,N,N)
+    if mode == "eager_float":
+        # B 路：additive float mask + eager（旧实现，作备选）
+        bmask = build_bridge_mask(n, k_h2o=k_h2o, sink=sink, device=device, dtype=model_dtype)
+        for holder in (model, getattr(model, "config", None)):
+            try:
+                holder._attn_implementation = "eager"
+            except Exception:
+                pass
+        attn_mask = bmask[None, None, :, :]  # (1,1,N,N)
+    else:
+        # A 路（推荐）：bool mask (1,1,N,N)，True=attend，False=屏蔽
+        for holder in (model, getattr(model, "config", None)):
+            try:
+                holder._attn_implementation = None  # 用模型默认（sdpa 通常正确消费 bool mask）
+            except Exception:
+                pass
+        attn_mask = keep[None, None, :, :]  # (1,1,N,N) bool
 
     out = model(input_ids=input_ids,
                 attention_mask=attn_mask,
@@ -113,3 +125,31 @@ def apply_bridge_mask(model, tokenizer, text, k_h2o=512, sink=4,
                 use_cache=False)
     seq_len = n
     return out, seq_len
+
+
+def build_bridge_bool_keep(n: int, k_h2o: int = 512, sink: int = 4,
+                           device=None) -> torch.Tensor:
+    """构造 (N,N) bool keep 掩码：True=该 (query,key) 可 attend，False=屏蔽。
+
+    语义与 build_bridge_mask 一致（sink + 滑窗 + heavy-hitter + 对角线保底），
+    但返回 bool，供 HF 原生 attention_mask 使用（比 additive -1e4 更兼容 Qwen2）。
+    """
+    if device is None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    N = n
+    causal = torch.tril(torch.ones(N, N, dtype=torch.bool, device=device))
+    keep = torch.zeros(N, N, dtype=torch.bool, device=device)
+
+    for i in range(N):
+        keep[i, :min(sink, i + 1)] = True
+        lo = max(0, i - WINDOW)
+        keep[i, lo:i + 1] = True
+        keep[i, i] = True  # 对角线保底，防 NaN
+
+    if k_h2o > 0:
+        idx = torch.linspace(0, N - 1, steps=min(k_h2o, N), device=device).long()
+        for i in range(N):
+            valid = idx[idx <= i]
+            keep[i, valid] = True
+
+    return causal & keep
