@@ -27,13 +27,25 @@ def enable_dsa_sparse_bridge(model, window: int = 16, remote_blocks: int = 2,
     ``kernel``：'sdpa'（稀疏 -inf mask，稳）或 'triton'（DSA 融合 kernel，快）。
     triton 路径需要 A800 上天 ``triton_dsa_attention`` 可 import（见 RUN_ON_A800 同步说明）。
     返回替换的 self_attn 层数。所有 Qwen2 权重保留（不改投影），只改 attention 实现。
+
+    关键：`config._attn_implementation` 必须设成 **合法 key**（"eager"，在 valid_keys 里），
+    并把 `ALL_ATTENTION_FUNCTIONS["eager"]` 覆盖为我们的 `dsa_sparse_attention_forward`。
+    这样 `get_interface("eager", eager)` 返回我们的函数（"dsa_sparse" 不在 valid_keys 会抛 KeyError）。
     """
     register_dsa_sparse_attn(window=window, remote_blocks=remote_blocks)
+
+    # 覆盖合法 key "eager" 槽位为我们的 DSA 函数，并设 config 为 "eager"
+    try:
+        from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+        from .dsa_interface import dsa_sparse_attention_forward
+        ALL_ATTENTION_FUNCTIONS["eager"] = dsa_sparse_attention_forward
+    except Exception:
+        pass
 
     config = getattr(model, "config", None)
     if config is not None:
         try:
-            config._attn_implementation = "dsa_sparse"
+            config._attn_implementation = "eager"  # 合法 key，get_interface 不抛 KeyError
         except Exception:
             pass
 
