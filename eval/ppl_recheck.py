@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""重测 DSA-bridge 的 PPL（消除基线不一致，回应 141,978 是否真实的质疑）。
+"""扫 DSA 稀疏 window → "稀疏度 vs PPL 质量" 曲线（找省电+质量甜点）。
 
-关键点：full 与 DSA-bridge 用**完全相同的评测协议**——
-  - 同一模型（Qwen2-7B 绝对路径）
-  - 同一 wikitext-103 语料（本地 parquet，同一批文本）
-  - 同一前向 `model(**ids, labels=...)` + 同一 loss 累加方式
-这样测出的 full-vs-bridge PPL 差才可信（避免之前 full 用 parquet、bridge 用手写循环的差异）。
+关键：`use_cache=False`（每段文本独立前向，Nk=Nq 恒定，避免 KV cache 累积导致的
+Nk 异常增长触发有 bug 的稀疏分支）。PPL 评测不需要 KV cache。
 
 用法（A800）：
-  python eval/ppl_recheck.py --model <SNAP> --data /root/autodl-tmp/wikitext/wikitext-103-raw-v1/test-00000-of-00001.parquet
+  python eval/ppl_recheck.py --model <SNAP> --data <wiki.parquet> --windows 128,256,512,1024,4096
 """
 from __future__ import annotations
 
@@ -24,78 +21,63 @@ def main() -> int:
     except Exception:
         pass
 
-    ap = argparse.ArgumentParser(description="重测 DSA-bridge PPL（同一协议 full vs bridge）")
+    ap = argparse.ArgumentParser(description="扫 DSA window 的 PPL 曲线")
     ap.add_argument("--model", required=True, help="本地模型绝对路径 SNAP")
     ap.add_argument("--data", required=True, help="wikitext-103 test parquet")
-    ap.add_argument("--n", type=int, default=100, help="评测文本数")
-    ap.add_argument("--window", type=int, default=128, help="DSA window（越大越接近 full）")
-    ap.add_argument("--kernel", default="sdpa", help="sdpa 或 triton")
+    ap.add_argument("--n", type=int, default=30, help="评测文本数")
+    ap.add_argument("--max-len", type=int, default=512)
+    ap.add_argument("--windows", default="128,256,512,1024,4096",
+                    help="逗号分隔的 window 列表")
+    ap.add_argument("--remote-blocks", type=int, default=2)
     args = ap.parse_args()
 
     import torch
-    from casb.bridging.dsa_bridge import enable_dsa_sparse_bridge
     from datasets import load_dataset
     from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from casb.bridging.dsa_bridge import enable_dsa_sparse_bridge
 
     SNAP = args.model
     tok = AutoTokenizer.from_pretrained(SNAP, local_files_only=True)
     ds = load_dataset("parquet", data_files=args.data, split="train")
     texts = [t for t in ds["text"] if t.strip()][: args.n]
-    print(f"[recheck] n={len(texts)} window={args.window} kernel={args.kernel}")
 
-    def compute_ppl(model_fn, texts, max_len=256):
-        """每个文本单独加载模型，避免状态污染"""
-        total_loss = 0.0
-        total_tokens = 0
-        
-        for text in texts:
-            if not text.strip():
-                continue
-                
-            # 每个文本重新加载模型
-            model = model_fn()
-            model.eval()
-            
-            with torch.no_grad():
-                inputs = tok(text, return_tensors='pt', truncation=True, max_length=max_len)
-                input_ids = inputs['input_ids'].to('cuda')
+    def compute_ppl(model, texts, max_len=args.max_len) -> float:
+        model.eval()
+        tnll = 0.0
+        ttok = 0
+        with torch.no_grad():
+            for text in texts:
+                if not text.strip():
+                    continue
+                ids = tok(text, return_tensors="pt", truncation=True, max_length=max_len)
+                input_ids = ids["input_ids"].to("cuda")
                 outputs = model(input_ids=input_ids, labels=input_ids, use_cache=False)
                 loss = outputs.loss
-                if loss is not None:
-                    n_tokens = input_ids.shape[1]
-                    total_loss += loss.item() * n_tokens
-                    total_tokens += n_tokens
-            
-            del model
-            torch.cuda.empty_cache()
-        
-        return math.exp(total_loss / total_tokens) if total_tokens > 0 else float('nan')
+                if loss is None:
+                    continue
+                ttok += input_ids.shape[1]
+                tnll += loss.item() * input_ids.shape[1]
+        return math.exp(tnll / ttok) if ttok > 0 else float("nan")
 
-    # 1) full 基线（同一协议）
-    print("=== full (same protocol) ===")
-    def load_full():
-        return AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
-                                                     dtype=torch.float16, local_files_only=True)
-    p_full = compute_ppl(load_full, texts)
-    print(f"full PPL = {p_full:.4f}")
+    print(f"=== full (max_len={args.max_len}) ===")
+    m = AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
+                                             dtype=torch.float16, local_files_only=True)
+    pf = compute_ppl(m, texts)
+    print(f"full PPL={pf:.4f}")
+    del m
+    torch.cuda.empty_cache()
 
-    # 2) DSA-bridge（同一协议；先 full 后 bridge 确保基线一致）
-    print(f"=== DSA-bridge (window={args.window}, {args.kernel}) ===")
-    def load_dsa():
-        model = AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
-                                                     dtype=torch.float16, local_files_only=True)
-        enable_dsa_sparse_bridge(model, window=args.window, remote_blocks=2, kernel=args.kernel)
-        return model
-    p_bridge = compute_ppl(load_dsa, texts)
-    print(f"DSA-bridge PPL = {p_bridge:.4f}")
-
-    print("\n=== 结果 ===")
-    print(f"full PPL        = {p_full:.4f}")
-    print(f"DSA-bridge PPL  = {p_bridge:.4f}")
-    if p_full == p_full and p_bridge == p_bridge:
-        print(f"ratio = {p_bridge / p_full:.2f}x  (full baseline 100%)")
-    else:
-        print("⚠️ 存在 NaN，需查原因（可能 DSA 数值/对齐问题，非真实 PPL）")
+    print(f"=== DSA 稀疏扫 window (max_len={args.max_len}) ===")
+    for w in [int(x) for x in args.windows.split(",") if x.strip()]:
+        m = AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
+                                                 dtype=torch.float16, local_files_only=True)
+        enable_dsa_sparse_bridge(m, window=w, remote_blocks=args.remote_blocks, kernel="sdpa")
+        pb = compute_ppl(m, texts)
+        ratio = pb / pf if (pb == pb and pf == pf) else float("nan")
+        print(f"window={w:5d}: DSA PPL={pb:.4f} ratio={ratio:.3f}x")
+        del m
+        torch.cuda.empty_cache()
     return 0
 
 
