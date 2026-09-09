@@ -67,6 +67,8 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     # 用我们自己的稀疏 mask（含因果+局部窗+远程），显式 (B,H,N,N)，不再叠加传入 mask 避免形状冲突
     attn_mask = _sasa_mask(N, module.dsa_window, module.dsa_remote_blocks,
                            query.device, query.dtype, batch=B, heads=H)
+    # SDPA bias 要求最后一维 contiguous（generate + KV cache 时 mask 可能是非连续视图）
+    attn_mask = attn_mask.contiguous()
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
         dropout_p=dropout if module.training else 0.0,
