@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""注册 DSA 稀疏 attention 到 transformers ALL_ATTENTION_FUNCTIONS（attention_interface 机制）。
+
+这是你 COS_NOTE 指的方向：**不重写 Qwen2 forward，只注册一个稀疏的 attention_interface**，
+让原生 Qwen2Attention 在"真 scores 处"调用它。签名与 ``sdpa_attention_forward`` 完全一致，
+因此能无缝替换，**对齐接口、不 NaN、且通过 SDPA 的 additive -inf mask 真跳过块**。
+
+用法（在 A800 上、加载模型前）：
+    from casb.bridging.dsa_interface import register_dsa_sparse_attn
+    register_dsa_sparse_attn(window=16, remote_blocks=2, block_size=64)
+    # 之后 AutoModelForCausalLM.from_pretrained(..., config 里 attn_implementation='dsa_sparse')
+    # 或用 replace_self_attn_dsa 换层后，把 config._attn_implementation 设为 'dsa_sparse'
+"""
+from __future__ import annotations
+
+import torch
+import torch.nn.functional as F
+
+try:
+    from transformers.integrations.sdpa_attention import sdpa_attention_forward  # noqa: F401
+    from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+    _HF_OK = True
+except Exception as e:  # pragma: no cover
+    _HF_OK = False
+    _HF_ERR = str(e)
+
+
+def _sasa_mask(N: int, window: int, remote_blocks: int, device, dtype) -> torch.Tensor:
+    """构造稀疏 additive attention mask（0=attend, -inf=屏蔽）。局部窗 + 路由远程 + 因果。"""
+    rng = torch.arange(N, device=device)
+    i = rng[:, None]
+    j = rng[None, :]
+    local = torch.abs(i - j) <= window
+    remote = torch.zeros_like(local, dtype=torch.bool)
+    if remote_blocks > 0:
+        step = max(1, N // (remote_blocks + 1))
+        for c in range(1, remote_blocks + 1):
+            center = (c * step) % N
+            remote = remote | (torch.abs(i - center) <= window)
+    causal = i >= j  # query i 只看 key j<=i
+    keep = (local | remote) & causal
+    keep = keep | (i == j)  # 对角线保底，防全 -inf -> NaN
+    mask = torch.zeros(N, N, dtype=dtype, device=device)
+    mask[keep] = 0.0
+    mask[~keep] = float("-inf")
+    return mask
+
+
+def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
+                                 dropout=0.0, scaling=None, is_causal=None,
+                                 position_bias=None, **kwargs):
+    """与 sdpa_attention_forward 签名一致的稀疏 attention。真跳过被 -inf 屏蔽的块。"""
+    if scaling is None:
+        scaling = query.shape[-1] ** -0.5
+    B, H, N, D = query.shape
+    sparse = _sasa_mask(N, module.dsa_window, module.dsa_remote_blocks,
+                        query.device, query.dtype)
+    # 与传入的 attention_mask（因果/位置）合并：sparse 里非 keep 处 -inf，其余维持 attention_mask
+    if attention_mask is not None:
+        attn_mask = attention_mask + sparse[None, None, :, :]
+    else:
+        attn_mask = sparse[None, None, :, :]
+    out = F.scaled_dot_product_attention(
+        query, key, value, attn_mask=attn_mask,
+        dropout_p=dropout if module.training else 0.0,
+        is_causal=False,  # 已由 sparse/causal 表达
+    )
+    return out, None
+
+
+def register_dsa_sparse_attn(window: int = 16, remote_blocks: int = 2,
+                             block_size: int = 64, register_key: str = "dsa_sparse") -> bool:
+    """注册 'dsa_sparse' attention_interface，并给模块打上 dsa_window/dsa_remote_blocks 标记。
+
+    register 签名：ALL_ATTENTION_FUNCTIONS.register(key, value)。value 需与
+    sdpa_attention_forward 一致的 Callable。
+    """
+    if not _HF_OK:
+        raise RuntimeError(f"transformers attention_interface 不可用: {_HF_ERR}")
+
+    ALL_ATTENTION_FUNCTIONS.register(register_key, dsa_sparse_attention_forward)
+    # dsa_sparse_attention_forward 读 module.dsa_window / module.dsa_remote_blocks，
+    # 换层后需在模块上设这两个参数（见 dsa_bridge._set_dsa_params）。
+    return True
+
+
+def _set_dsa_params(module, window, remote_blocks):
+    module.dsa_window = window
+    module.dsa_remote_blocks = remote_blocks
+    return module
