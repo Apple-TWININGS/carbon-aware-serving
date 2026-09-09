@@ -24,14 +24,19 @@ from .selector import WINDOW
 
 
 def build_bridge_mask(n: int, k_h2o: int = 512, sink: int = 4,
-                      device=None, dtype=torch.float32) -> torch.Tensor:
+                      device=None, dtype=None) -> torch.Tensor:
     """构造稀疏 attention mask（causal + sink + 滑窗 + heavy-hitter）。
 
     真实 bridge 语义：每个 query 只 attend 到「它该保留」的 key 子集。
-    这里每个 query 单独选 top-k 保留（与 H2O 逐 query 一致），再加 sink + 最近窗。
+    每个 query 单独选 top-k 保留（与 H2O 逐 query 一致），再加 sink + 最近窗。
+
+    dtype 必须与模型权重一致（如 float16），否则 4D mask 喂给 attention 会因 bias/query
+    dtype 不匹配而报错（RuntimeError: invalid dtype for bias）。
     """
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if dtype is None:
+        dtype = torch.get_default_dtype()
     N = n
     # 因果掩码：query i 只能看 key j <= i
     causal = torch.tril(torch.ones(N, N, dtype=torch.bool, device=device))  # (N,N)
@@ -70,26 +75,29 @@ def apply_bridge_mask(model, tokenizer, text, k_h2o=512, sink=4,
     """用 bridge mask 跑一次前向，返回 loss 相关中间量（供 PPL 计算）。
 
     强制 eager attention（HF 的 4D attention_mask 只在 eager 下按 raw 使用；
-    sdpa/full 会重解释）。Qwen2 等 CausalLM 支持 _attn_implementation='eager'。
+    sdpa/full 会重解释或丢弃）。Qwen2 等 CausalLM 支持 _attn_implementation='eager'。
+    mask 的 dtype 取模型权重 dtype，避免 bias/query dtype 不匹配。
     """
 
     if device is None:
         device = next(model.parameters()).device
+    model_dtype = next(model.parameters()).dtype  # 取模型权重 dtype
 
     enc = tokenizer(text, return_tensors="pt", truncation=True, max_length=max_len)
     input_ids = enc["input_ids"].to(device)
     n = input_ids.shape[1]
 
-    bmask = build_bridge_mask(n, k_h2o=k_h2o, sink=sink, device=device)
+    bmask = build_bridge_mask(n, k_h2o=k_h2o, sink=sink, device=device, dtype=model_dtype)
 
-    # 关键：用 eager 实现（HF 4D mask 仅 eager 按原样消费）
-    if not hasattr(model, "_attn_implementation") or model._attn_implementation != "eager":
+    # 关键：强制 eager（HF 4D mask 仅 eager 按原样消费）。同时在 model 和 config 上设，
+    # 因为部分层 forward 时读 config._attn_implementation。
+    for holder in (model, getattr(model, "config", None)):
         try:
-            model._attn_implementation = "eager"
+            holder._attn_implementation = "eager"
         except Exception:
             pass
 
-    # 4D mask: (batch=1, head=1, q, k)。HF eager 通常接受 (b,1,q,k) 或 (b,q,k)。
+    # 4D mask: (batch=1, head=1, q, k)。HF eager 通常接受 (b,1,q,k)。
     attn_mask = bmask[None, None, :, :]  # (1,1,N,N)
 
     out = model(input_ids=input_ids,
