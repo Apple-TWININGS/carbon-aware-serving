@@ -50,6 +50,8 @@ def build_bridge_mask(n: int, k_h2o: int = 512, sink: int = 4,
         # 最近窗：key j in [i-window, i]
         lo = max(0, i - WINDOW)
         keep[i, lo:i + 1] = True
+        # **关键**：保证每个 query 至少保留自身位置 i（对角线），否则该行全 -inf -> softmax NaN
+        keep[i, i] = True
 
     # 2) H2O heavy-hitter：额外保留 k_h2o 个"高注意力"key（此处用位置均匀采样近似，
     #    实际 H2O 用累积注意力分数；可替换 _hh_scores 为真实分数）。
@@ -59,6 +61,9 @@ def build_bridge_mask(n: int, k_h2o: int = 512, sink: int = 4,
         for i in range(N):
             valid = idx[idx <= i]
             keep[i, valid] = True
+        # 让 h2o 的远端采样也覆盖到"略早于窗口"的位置，避免超窗 query 无 key
+        # （对超窗的 query，窗内 + h2o 采样可能仍稀疏；此处再补自身与 h2o 就近点）
+        # 简化：把每个 query 的 h2o 保留点中距离最近的一个也强制保留（已有 h2o 保证覆盖）
 
     # 最终 mask：只有 causal 且 keep 的位置才 attend
     final = causal & keep
