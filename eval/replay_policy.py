@@ -104,8 +104,10 @@ def replay(carbon: list[float], power: dict, th_low: float, th_high: float,
     sw = sum(1 for i in range(1, len(modes)) if modes[i].mode != modes[i - 1].mode)
     res["CASB"] = {"gco2e": casb_g, "n_full": n_full, "n_bridge": n_bridge, "switches": sw}
 
-    # 4) Oracle：完美前瞻，每步选当前碳更低的模式（理想下界，见论文 §6.6）
-    oracle_modes = ["bridge" if c > th_low else "full" for c in carbon]  # 简化 oracle
+    # 4) Oracle：完美前瞻，每步选当前碳更低（更清洁）的模式 = 低碳才 bridge（理想下界）。
+    #    注意：低碳（c < th_low）才切 bridge（省电）。旧版写错成 c > th_low（高碳反而 bridge），
+    #    导致 Oracle 比 Always-Bridge 省得少——已修正。
+    oracle_modes = ["bridge" if c <= th_low else "full" for c in carbon]  # 低碳才 bridge
     oracle_g = sum(power[m] * c * dt_hr for m, c in zip(oracle_modes, carbon))
     n_of = sum(1 for m in oracle_modes if m == "full")
     res["Oracle"] = {"gco2e": oracle_g, "n_full": n_of,
