@@ -134,20 +134,9 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     nwin = int(getattr(module, "dsa_window", 128)) or 128
     remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
     keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
-    # 若父层给了 attention_mask（padding/causal），与之合并（True=可用）
-    if attention_mask is not None:
-        # 父层 mask 可能是 (B,1,Nq,Nk) float additive 或 bool；取"可用"部分
-        try:
-            if attention_mask.dtype == torch.bool:
-                merged = keep[None, None] & attention_mask
-            else:
-                merged = keep[None, None].to(attention_mask.dtype)
-                merged = merged * (attention_mask != float("-inf")).bool()
-            attn_mask = merged.bool()
-        except Exception:
-            attn_mask = keep[None, None].expand(B, H, Nq, Nk)
-    else:
-        attn_mask = keep[None, None].expand(B, H, Nq, Nk)
+    # 只用 keep 自身的因果掩码（_sasa_bool 已含 causal i>=j），不叠加父层 attention_mask，
+    # 避免 additive -inf 与 bool 广播合并的隐蔽 bug。父层 causal 已由 _sasa_bool 的 causal 表达。
+    attn_mask = keep[None, None].expand(B, H, Nq, Nk)
     attn_mask = attn_mask.contiguous()
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
