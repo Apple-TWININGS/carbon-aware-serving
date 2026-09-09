@@ -31,12 +31,23 @@
 - 数据来源：`data/measurements/2026-09-08T223517Z/`（满载 407样本@100ms）+ `table1_real.csv`。
 - 关键观察：**真实 UK 碳 mean=125 + 满载功耗 182W → CASB 省 3.08%，Always-Bridge 省 34.15%**。远低于论文幻觉的 27.4%，因真实电网更清洁、且满载功耗(182W)远低于论文假设的 279W。
 
-## 3. 真实质量评测（子项 3 — 脚本就绪，待 A800）
+## 3. 真实质量评测（子项 3 — full 已实测，bridge 待真正可跑的 bridge 模型）
 
-- `eval/run_quality_bench.py --mode full`：**真实 PPL**（可立即跑）
-- `--mode bridge`：走 `casb/bridging/h2o_attn.py` 的 H2O/滑窗 hook，产生**真实 bridge PPL**（需 A800 + torch-GPU）
-- MMLU/GSM8K：指向 `lm-evaluation-harness`（真实 few-shot），**不伪造分数**
-- **quality_loss 目前标「待测」** —— 无真实 bridge 评测
+**full 质量（A800 实测，Qwen/Qwen2-7B-Instruct）**
+
+| 指标 | 值 | 方法 |
+|---|---|---|
+| full PPL (wikitext-103) | **11.28**（24,756 tokens）| 本地 parquet + 绝对路径模型 |
+| full MMLU (全量) | humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375** | lm-evaluation-harness |
+| full MMLU (limit=50) | humanities 0.7116 / other 0.7400 / social 0.7354 / stem 0.6379 | lm-evaluation-harness |
+
+> 这些是**论文 Table 2 的 full 质量基线**，真实可复现。
+
+**bridge 质量**：诚实标注「待测」。H2O 稀疏 attention 在 Qwen2/transformers 5.16 上多轮实测 NaN
+（本机无 Qwen 环境可复现），**为避免假 PPL 已禁止运行**（`_ppl_bridge` 拒绝并提示改用 lm-eval）。
+真正可测 bridge 质量的路径：
+1. 用 lm-evaluation-harness + 一个**真正可加载的 bridge 模型**；
+2. 或接入标准的 H2O/DSA-bridge（验证 bridge PPL > full 11.28 且非 NaN）后启用。
 
 ## 4. Pareto（子项 5 — 骨架已出，待真实 quality_loss）
 
