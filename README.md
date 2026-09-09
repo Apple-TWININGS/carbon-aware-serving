@@ -5,7 +5,7 @@
 
 ## 为什么值得看（真实结果）
 - **真实 Table 1**（UK 真实碳强度 mean=125 + A800 真实满载功耗 182.2W）：
-  Always-Bridge 省 **34.15%**、CASB 省 **3.08%**、Oracle 省 **26.69%**（相对 Always-Full）。
+  Always-Bridge 省 **34.15%**、FixedPeriod-4 省 **17.07%**、CASB 省 **3.08%**、Oracle 省 **7.46%**（相对 Always-Full）。
 - **真实 full 质量基线**：PPL（wikitext-103）= **11.28**；全量 MMLU = humanities **0.699** / other **0.634** / social **0.778** / stem **0.638**。
 - **DSA-bridge 工程实测**：省电 **10.9%** + 速度 **-12.8%** + perf-per-watt **0.274**（约持平 full 0.280）。
 - **诚实负结果**：窗口化稀疏 attention 作 bridge 在 Qwen2 上 PPL 崩（141,978），

@@ -25,33 +25,21 @@ data/results/
 data_cache/
 
 # 但 measurements/ 下的复现凭证（power_log.csv / carbon_trace.csv / MANIFEST.json）
-# 必须入库。显式放行 e2e_smoke，防止后续有人加 `*.csv` 一刀切时误伤。
+# 必须入库。显式放行 e2e_smoke 和 carbon_intensity，防止后续有人加 `*.csv` 一刀切时误伤。
 !data/measurements/
 !data/measurements/e2e_smoke/
 !data/measurements/e2e_smoke/*.csv
 !data/measurements/e2e_smoke/MANIFEST.json
+!data/measurements/carbon_intensity/
+!data/measurements/carbon_intensity/*.csv
+!data/measurements/carbon_intensity/MANIFEST.json
 
 # 真实电网碳强度（fetch_carbon.py 下载的可复现证据，如 uk_2024_full.csv）
+# 注意：此类数据已移入 measurements/carbon_intensity，保持白名单一致性
 !data/carbon/
 !data/carbon/*.csv
 !data/carbon/*.meta.json
 # 但 raw 下载源（如 EPA eGRID xlsx）是外部大文件，不入库
 data/carbon/raw/
 
-# 大文件格式：仅忽略「非 measurements」的部分（先忽略常见派生格式，按需追加）
-*.npz
-*.hdf5
-*.pt
-*.ckpt
-
-# --- IDE / 环境 -------------------------------------------------------------
-.vscode/
-.idea/
-.env
-.venv/
-
-# --- 本地实验产物（绝不入库） ------------------------------------------------
-outputs/
-*.log
-*.tmp
-.DS_Store
+# 大文件格式：仅忽略「非 measurements」的部分（先

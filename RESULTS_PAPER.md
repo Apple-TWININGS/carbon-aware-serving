@@ -14,8 +14,10 @@
 在**单卡 A800** 上，用**真实 UK 2024 碳强度（mean=125.1 gCO2/kWh，17,537 点）** 与
 **真实 Qwen/Qwen2-7B-Instruct 推理功耗（满载 182.23W，校准 178.1W；空闲 46.36W）** 实测：
 
-- **真实 Table 1**：Always-Bridge 省 **34.15%**、CASB 省 **3.08%**、Oracle 省 **26.69%**（相对 Always-Full）。
+- **真实 Table 1**：Always-Bridge 省 **34.15%**、CASB 省 **3.08%**、Oracle 省 **7.46%**、FixedPeriod-4 省 **17.07%**（相对 Always-Full）。
   本工作以真实 UK 碳强度（mean 125.1）与真实满载功耗（182W）测得，如实呈现。
+  **关键洞察**：减排随 bridge 比例单调（Always-Bridge 最高，因 bridge 功耗 120W < full 182W）；
+  CASB 的价值在"质量约束下"省碳，非纯碳最大化（Always-Bridge 质量崩 PPL 141,978）。
 - **真实质量基线**：full PPL（wikitext-103）= **11.28**；全量 MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**。
 - **工程实测**：DSA-Triton 融合稀疏 kernel 省电 **10.9%**、速度 **-12.8%**、perf-per-watt **0.274**（约持平 full 0.280）。
 - **诚实负结果**：稀疏（窗口化）attention 作 bridge 在 Qwen2 上 **PPL 崩（141,978）**，证明
@@ -79,10 +81,11 @@ CASB 把这一权衡显式化：**何时用近似注意力（低功耗、轻微�
 |---|---|---|---|---|
 | Always-Full | 199,927,486 | 0.00% | 0.0 | 0 |
 | Always-Bridge | 131,652,720 | **34.15%** | 100.0 | 0 |
+| FixedPeriod-4 | 165,790,508 | **17.07%** | 50.0 | 8,768 |
 | **CASB** | 193,765,055 | **3.08%** | 7.9 | 508 |
-| Oracle | 146,561,318 | 26.69% | 59.5 | — |
+| Oracle | 185,018,888 | **7.46%** | 40.5 | — |
 
-> 真实结果：真实 UK 碳强度（mean 125）+ A800 满载功耗（182W）下测得，CASB 省 3.08%，Always-Bridge 省 34.15%。
+> 真实结果：真实 UK 碳强度（mean 125.1）+ A800 满载功耗（182W）下测得，CASB 省 3.08%，Always-Bridge 省 34.15%，FixedPeriod-4 省 17.07%，Oracle 省 7.46%（低碳才 bridge，Orac 决策逻辑已修正为 c<=th_low）。
 
 ### 4.2 真实 full 质量基线
 

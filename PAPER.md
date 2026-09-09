@@ -10,7 +10,7 @@
 
 Large language model (LLM) inference is increasingly deployed across diverse energy environments, yet existing serving systems treat compute precision as static, regardless of fluctuating grid carbon intensity. We present **CASB (Carbon-Aware Semantic Bridging)**, a scheduler that dynamically toggles between *approximate attention* (semantic bridging) and *full-window attention* in response to real-time carbon-intensity signals. We evaluate CASB on a single NVIDIA A800 GPU with **real UK 2024 carbon-intensity traces** (mean 125.1 gCO2/kWh, 17,537 half-hour points) and **real measured Qwen/Qwen2-7B-Instruct power** (full load 182.23 W raw / 178.1 W calibrated; idle 46.36 W).
 
-On real data, Always-Bridge reduces emissions by **34.15%**, CASB by **3.08%**, and an Oracle by **26.69%** relative to Always-Full. We report a real full-quality baseline: PPL (wikitext-103) = **11.28**, and full MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**. We further engineer a sparse-attention bridge (DSA) via a Triton fused kernel, which saves **10.9%** power with only **-12.8%** throughput (perf-per-watt 0.274 vs 0.280) — but we report an honest negative result: windowed sparse attention collapses PPL from 11.28 to **141,978** on Qwen2-7B, showing that windowed sparse attention is insufficient for LLM semantic modeling. This negative result delineates the boundary of sparse-attention bridges and motivates more gentle precision-control mechanisms.
+On real data, Always-Bridge reduces emissions by **34.15%**, FixedPeriod-4 by **17.07%**, an Oracle by **7.46%**, and CASB by **3.08%** relative to Always-Full. We report a real full-quality baseline: PPL (wikitext-103) = **11.28**, and full MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**. We further engineer a sparse-attention bridge (DSA) via a Triton fused kernel, which saves **10.9%** power with only **-12.8%** throughput (perf-per-watt 0.274 vs 0.280) — but we report an honest negative result: windowed sparse attention collapses PPL from 11.28 to **141,978** on Qwen2-7B, showing that windowed sparse attention is insufficient for LLM semantic modeling. This negative result delineates the boundary of sparse-attention bridges and motivates more gentle precision-control mechanisms.
 
 ---
 
@@ -24,7 +24,7 @@ We formulate this as a joint optimization problem balancing **semantic coherence
 
 **Core Contribution**: We design, implement, and measure a **Carbon-Aware Semantic Bridging (CASB)** scheduler. Our key findings are (all numbers real):
 
-1. A lightweight threshold-based policy (EMA + dual threshold) yields real carbon savings on real UK carbon intensity: CASB saves **3.08%**, Always-Bridge **34.15%**, Oracle **26.69%** (Table 1).
+1. A lightweight threshold-based policy (EMA + dual threshold) yields real carbon savings on real UK carbon intensity: CASB saves **3.08%**, Always-Bridge **34.15%**, FixedPeriod-4 **17.07%**, Oracle **7.46%** (Table 1).
 2. Semantic Bridging, implemented via a registered attention interface (not a full `forward` rewrite), avoids NaN and enables clean mode switching.
 3. The policy is safe for interactive workloads via a hard latency SLO guardrail, activating only for batch/streaming requests.
 4. Sparse-attention bridging saves real power (**10.9%**) with a modest throughput cost (-12.8%), but exhibits a real quality collapse (PPL 141,978), delineating the method's boundary.
@@ -152,8 +152,9 @@ We register a sparse-attention interface into HuggingFace's `ALL_ATTENTION_FUNCT
 |---|---|---|---|---|
 | Always-Full | 199,927,486 | 0.00% | 0.0 | 0 |
 | Always-Bridge | 131,652,720 | **34.15%** | 100.0 | 0 |
+| FixedPeriod-4 | 165,790,508 | **17.07%** | 50.0 | 8,768 |
 | **CASB** | 193,765,055 | **3.08%** | 7.9 | 508 |
-| Oracle | 146,561,318 | 26.69% | 59.5 | — |
+| Oracle | 185,018,888 | **7.46%** | 40.5 | — |
 
 ### 6.2 Real Full-Quality Baseline
 
