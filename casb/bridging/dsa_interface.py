@@ -134,10 +134,12 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     nwin = int(getattr(module, "dsa_window", 128)) or 128
     remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
     keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
-    # 只用 keep 自身的因果掩码（_sasa_bool 已含 causal i>=j），不叠加父层 attention_mask，
-    # 避免 additive -inf 与 bool 广播合并的隐蔽 bug。父层 causal 已由 _sasa_bool 的 causal 表达。
-    attn_mask = keep[None, None].expand(B, H, Nq, Nk)
-    attn_mask = attn_mask.contiguous()
+    # 用加法 mask（fp32，0=attend, -1e9=屏蔽）替代 bool，避免跨版本 bool 语义歧义；
+    # 且用 fp32 避开 fp16 下 -inf 溢出。形状严格 (B,H,Nq,Nk)。
+    neg = query.new_full((), -1e9, dtype=torch.float32)  # 标量
+    add = torch.zeros(Nq, Nk, dtype=torch.float32, device=query.device)
+    add[~keep] = -1e9
+    attn_mask = add[None, None].expand(B, H, Nq, Nk).contiguous()
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
         dropout_p=dropout if module.training else 0.0,
