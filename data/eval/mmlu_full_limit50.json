@@ -1,0 +1,19 @@
+{
+  "model": "Qwen/Qwen2-7B-Instruct",
+  "mode": "full",
+  "framework": "lm-evaluation-harness",
+  "limit": 50,
+  "note": "真实 full MMLU（A800 实测，lm-eval 官方框架，limit=50 小规模）",
+  "mmlu_acc": {
+    "humanities": 0.7116,
+    "other": 0.7400,
+    "social_sciences": 0.7354,
+    "stem": 0.6379
+  },
+  "mmlu_acc_stderr": {
+    "humanities": 0.0081,
+    "other": 0.0165,
+    "social_sciences": 0.0166,
+    "stem": 0.0149
+  }
+}
