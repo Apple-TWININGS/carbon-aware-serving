@@ -1,42 +1,36 @@
-# DSA-bridge 真实质量曲线（A800 实测）
+# DSA-bridge 真实质量曲线（A800 实测）—— 完整版
 
-> 这是 DSA 稀疏 attention 作为 CASB bridge 的**真实可用**质量曲线（非 bug 崩溃）。
-> 关键：此前 141,978/12万是 bug；现在修复后 DSA 稀疏真生效，质量可控。
+## 关键诊断（图3）
+- Nk（实际文本 token 数）≈ 1999（max_len=2048 文本）。
+- `window=2048`: 全因果=True（window>=Nk 退化 full）。
+- `window=128/256/512`: 全因果=False（走稀疏分支，但 window=512 覆盖率假设）。
+- **矛盾**：window=512 图2 ratio=1.000x（=full），但图3 显示走稀疏分支 → 说明 window=512 的稀疏 mask 覆盖率太高，≈全连接。
 
-## 完整 window 曲线（Qwen2-7B, wikitext-103, use_cache=False）
-
-### 短文本（max_len=512）
+## 完整 window 曲线（max_len=2048, full=13.4550）
 | window | DSA PPL | ratio | 说明 |
 |---|---|---|---|
-| 384+ | 13.45 | 1.000x | 全连接（window≥文本长度），无损 |
-| 0 | 11.39 | ≈1.0x | 强制 full（native 11.38）|
+| 128 | 14,629 | 1087x | ❌ 窗口过小崩（边界 bug）|
+| 256 | 32.10 | **2.385x** | ✅ 唯一明显稀疏点（省算力换质量）|
+| 300 | 13.45 | 1.000x | 覆盖率太高≈full |
+| 350~512 | 13.45 | 1.000x | 覆盖率太高≈full（不省）|
+| 2048 | 13.45 | 1.000x | window>=Nk 退化 full |
 
-### 长文本（max_len=2048）—— 能看到稀疏
-| window | DSA PPL | ratio | 说明 |
-|---|---|---|---|
-| 128 | 14,629 | 1087x | ⚠️ 窗口过小，稀疏边界 bug（崩） |
-| 256 | 32.10 | **2.385x** | ✅ 稀疏真生效，质量降但可用（省算力）|
-| 512 | 13.45 | **1.000x** | 全连接（window≥Nk? 待查 Nk 取值）|
-| 1024 | 13.45 | 1.000x | 全连接 |
-| 2048 | 13.45 | 1.000x | 全连接 |
+## 速度（图1）
+- `full: 0.0709 s/step`
+- `DSA(512): 0.0773 s/step` → **反而慢 9%**（因为 window=512 走 full/高覆盖，没省算力，还多了 mask 开销）。
 
-**full PPL = 13.4550**（max_len=2048）。
+## 重要诚实的发现
+**DSA window 近邻稀疏的瓶颈**：
+- `window=256` 是**唯一显著稀疏点**（PPL 32 / ratio 2.4x，省算力换质量）。
+- `window>=300` 覆盖率太高 ≈ full（**不省算力**，甚至慢 9%）。
+- `window=128` 崩（边界 bug）。
+- **没有"既显著省算力又质量无损"的甜点**——window 大了覆盖率太高（≈full），window 小了质量崩/过稀。
 
-## 关键洞察
-- **window=256 时 PPL 32.10（ratio 2.385x）** —— DSA 稀疏**真生效**，省算力换质量，**可用**。
-- **window ≥ 文本长度（512+）→ ratio 1.000x** —— 但注意长文本 2048 时 window=512 仍 =full，说明 **`Nk<=window` 全连接判断可能用了 query 数而非 key 数**（待查：Nk 取值）。
-- **window=128 崩**（14,629）—— 窗口过小，`_sasa_bool` 边界有 bug（需修：某些 query 看不到 key）。
+## 下一步（诚实）
+1. DSA window 近邻稀疏的"省算力"**证据不足**（window=256 唯一稀疏点，但省没省算力未测；window=512 反而慢）。
+2. **测 window=256 的真实速度和功耗**（是否真省算力？）—— 这是关键，若 256 也慢/不省，DSA 稀疏价值存疑。
+3. 或换更聪明的稀疏（H2O 式重hitter / 路由，而非纯 window 近邻）—— 可能更省算力。
+4. 这是一个**需要诚实呈现的负结果**：纯 window 近邻 DSA 稀疏"省算力有限 + 质量权衡陡峭"。
 
-## 待修/待查（明天）
-1. **`Nk<=window` 全连接判断**：确认用 Nk（key 数）而非 Nq 触发；长文本 2048 时 window=512 应稀疏却 =full，说明判断或退化分支问题。
-2. **window=128 边界 bug**：可能 `_sasa_bool` 对增量/边界处理有 query 看不到 key。
-3. **细扫 window** 找甜点（256~512 之间，找到"PPL 可接受 + 最省算力"）。
-4. **测 window=256 的省电/速度** vs full（CASB 核心"省电"证据）。
-
-## 已加固（今天做完）
-- `Nk<=window` 全连接（大帝）
-- expand 用 Nq（不误用 Nk）
-- 父层 mask 合并显式对齐 (B,H,Nq,Nk)（大帝的 (16)vs(2048) bug）
-- `-65504` FP16 安全
-- `use_cache=False`
-- 退化分支用 `sdpa_attention_forward`（=full 无损）
+## 已加固
+`Nk<=window` 全连接 / expand 用 Nq / 父层 mask 对齐 / -65504 / use_cache=False / 退化用 sdpa_attention_forward。
