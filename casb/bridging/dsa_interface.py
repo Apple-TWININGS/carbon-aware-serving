@@ -145,12 +145,14 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
               file=sys.stderr)
 
     # 短序列（Nk <= 8192）直接用原生 is_causal=True（SDPA 自动做因果），DSA=完整 full（无差异）。
-    # 避免手动 bool mask 与原生 attention 的细微差异（logits 差 2.44）导致 PPL 崩。
+    # 明确传 scale=scaling（Qwen2 用 head_dim^-0.5，缺了会 double/漏 scale 导致 PPL 崩 1万倍）。
     if Nk <= 8192:
         out = F.scaled_dot_product_attention(
             query, key, value,
+            attn_mask=None,  # 不加 mask，SDPA 自动做因果
             dropout_p=dropout if module.training else 0.0,
-            is_causal=True,  # 原生因果，SDPA 自动处理
+            is_causal=True,
+            scale=float(scaling),  # 关键：显式传 Qwen2 的 scaling
         )
         return out, None
 
