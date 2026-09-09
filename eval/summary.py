@@ -15,8 +15,9 @@ REAL = {
     "table1": {
         "Always-Full": {"reduction": 0.0, "bridge_pct": 0.0, "switches": 0},
         "Always-Bridge": {"reduction": 34.15, "bridge_pct": 100.0, "switches": 0},
+        "FixedPeriod-4": {"reduction": 17.07, "bridge_pct": 50.0, "switches": 8768},
         "CASB": {"reduction": 3.08, "bridge_pct": 7.9, "switches": 508},
-        "Oracle": {"reduction": 26.69, "bridge_pct": 59.5, "switches": None},
+        "Oracle": {"reduction": 7.46, "bridge_pct": 40.5, "switches": None},
     },
     "dsa_bridge": {
         "power_calibrated_W": 158.7,
