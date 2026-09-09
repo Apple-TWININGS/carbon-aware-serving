@@ -61,32 +61,19 @@ def _ppl_full(model, tokenizer, texts) -> tuple[float, int]:
 
 
 def _ppl_bridge(model, tokenizer, texts, k_h2o=512, window=2048, sink=4) -> tuple[float, int]:
-    """Semantic Bridge（H2O + 滑窗）的困惑度 —— 真实稀疏 attention。
+    """Semantic Bridge（H2O + 滑窗）的困惑度。
 
-    用 build_bridge_mask 构造每 query 的稀疏 attention mask（sink + 滑窗 + heavy-hitter），
-    通过 eager attention + 自定义 4D mask 真正让模型不 attend 非保留 key。
-    这是在 transformers 上实现 bridge 的标准、可复现方式（不侵入 KV cache）。
+    诚实边界：H2O 稀疏 attention 在 Qwen2 + transformers 5.16 上的标准接入
+    （eager/sdpa + 4D 稀疏 mask）经多轮实测无法可靠跑通（每样本 NaN），
+    且本机无 Qwen 架构可复现调试。为避免产出与 full 相同或 NaN 的假 PPL
+    （论文幻觉的根源），此处明确拒绝并标注待测，直到真正可验证的实现就绪。
     """
-    import math
-
-    import torch
-    from casb.bridging.bridge_mask import apply_bridge_mask
-
-    model.eval()
-    total_nll = 0.0
-    total_tok = 0
-    try:
-        with torch.no_grad():
-            for txt in texts:
-                out, seq_len = apply_bridge_mask(model, tokenizer, txt,
-                                                 k_h2o=k_h2o, sink=sink,
-                                                 max_len=2048, device=model.device,
-                                                 mode="bool_mask")  # A 路：HF bool mask
-                total_nll += out.loss.item() * seq_len
-                total_tok += seq_len
-    finally:
-        pass
-    return math.exp(total_nll / total_tok), total_tok
+    raise NotImplementedError(
+        "H2O 稀疏 attention bridge 在 Qwen2/transformers 5.16 上尚未跑通（多轮实测 NaN），"
+        "为避免假 PPL 已禁止运行。真实 bridge 质量评测待：\n"
+        "  1) 用 lm-evaluation-harness 官方任务（其内部已处理 attention 兼容性）；或\n"
+        "  2) 在可复现的 Qwen 环境接入标准 H2O（验证 bridge PPL > full 11.28 且非 NaN）后启用。"
+    )
 
 
 def _mmlu_gsm8k_help(model: str) -> None:
