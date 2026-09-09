@@ -55,7 +55,12 @@ def _sasa_mask(Nq: int, Nk: int, window: int, remote_blocks: int, device, dtype,
 
 
 def _sasa_bool(Nq: int, Nk: int, window: int, remote_blocks: int, device) -> torch.Tensor:
-    """布尔 sparse mask (Nq,Nk)：True=attend, False=屏蔽。比 additive -inf 更稳（fp16 友好）。"""
+    """布尔 sparse mask (Nq,Nk)：True=attend, False=屏蔽。
+
+    处理增量解码（KV cache，Nk >= Nq）：query i 的绝对位置 = Nk-Nq+i，
+    因果要求 query i 只能看 key j <= (Nk-Nq+i)。修复之前 Nq=1,Nk=4096 时
+    i=0 导致 causal 恒 False/看未来 token 的泄露 bug。
+    """
     i = torch.arange(Nq, device=device)[:, None]
     j = torch.arange(Nk, device=device)[None, :]
     local = torch.abs(i - j) <= window
@@ -65,9 +70,10 @@ def _sasa_bool(Nq: int, Nk: int, window: int, remote_blocks: int, device) -> tor
         for c in range(1, remote_blocks + 1):
             center = (c * step) % Nk
             remote = remote | (torch.abs(i - center) <= window)
-    causal = i >= j
+    offset = max(0, Nk - Nq)  # 增量解码：query i 的绝对位置 = i+offset
+    causal = (i + offset) >= j
     keep = (local | remote) & causal
-    keep = keep | (i == j)
+    keep = keep | (i + offset == j)  # 每 query 至少保留自身绝对位置对应的 key
     return keep
 
 
@@ -129,17 +135,25 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
 
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
-    # 用布尔 sparse mask（True=attend, False=屏蔽），并叠加父层的 attention_mask（causal/padding）。
-    # 避免 additive -inf 在 fp16 SDPA 里可能被错误处理导致 PPL 崩塌（与 window 无关的症状）。
+    # fp16 -60000 加法 mask（与 query 同 dtype，避免 invalid dtype；-60000 远低于 fp16 可表示范围，
+    # softmax 后≈0，且不会溢出）。叠加父层 attention_mask（保留 padding/causal）。
     nwin = int(getattr(module, "dsa_window", 128)) or 128
     remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
     keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
-    # 用加法 mask（fp32，0=attend, -1e9=屏蔽）替代 bool，避免跨版本 bool 语义歧义；
-    # 且用 fp32 避开 fp16 下 -inf 溢出。形状严格 (B,H,Nq,Nk)。
-    neg = query.new_full((), -1e9, dtype=torch.float32)  # 标量
-    add = torch.zeros(Nq, Nk, dtype=torch.float32, device=query.device)
-    add[~keep] = -1e9
-    attn_mask = add[None, None].expand(B, H, Nq, Nk).contiguous()
+    add = torch.zeros(Nq, Nk, dtype=query.dtype, device=query.device)
+    add[~keep] = -60000.0
+    if attention_mask is not None:
+        # 父层 mask：bool(True=attend)或 additive float；转成与 query 同 dtype 的 additive 后叠加
+        try:
+            if attention_mask.dtype == torch.bool:
+                parent = torch.where(attention_mask, 0.0, -60000.0).to(query.dtype)
+            else:
+                parent = attention_mask.to(query.dtype)
+            attn_mask = (add.unsqueeze(0).unsqueeze(0) + parent).contiguous()
+        except Exception:
+            attn_mask = add[None, None].expand(B, H, Nq, Nk).contiguous()
+    else:
+        attn_mask = add[None, None].expand(B, H, Nq, Nk).contiguous()
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
         dropout_p=dropout if module.training else 0.0,
