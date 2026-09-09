@@ -63,4 +63,7 @@
 - **负结果如实**：稀疏 attention 作 bridge 对 LLM 不够（PPL 崩），这是重要发现，不是失败。
 
 ## 未来工作
-- 多模态（帧级稀疏 + QUBO 关键帧 + 光流插值 + 碳感知调度），见 `MULTIMODAL_CASB.md`。
+
+- **多模态拓展（帧级稀疏 + QUBO 关键帧 + 光流插值 + 碳感知调度）**，见 `MULTIMODAL_CASB.md`。
+  - 诚实边界：多模态 diT 尝试中，`dit_swap --sweep` 表明 **DSA 稀疏在 DiT 上 cos 仅 0.5-0.85**（window 越大 cos 越高、省得越少），与 LLM 的 PPL 崩同源——**省算力大概率伴随质量掉**。
+  - 真实 FID/LPIPS 质量指标**未完成**（环境缺 diffusers/真 DiT 完整 pipeline + 质量参考集）；作为负结果/待验证方向记录，不当作已证成果。
