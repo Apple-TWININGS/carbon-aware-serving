@@ -11,12 +11,12 @@
 不响应电网碳强度波动。我们提出 **CASB（Carbon-Aware Semantic Bridging）**：一种在**近似注意力
 （bridge）** 与 **完整注意力（full）** 之间动态切换的碳感知调度器。
 
-在**单卡 A800** 上，用**真实 UK 2024 碳强度（mean=125 gCO2/kWh，17537 点）** 与
-**真实 Qwen/Qwen2-7B-Instruct 推理功耗（满载 182.2W，校准 178.1W）** 实测：
+在**单卡 A800** 上，用**真实 UK 2024 碳强度（mean=125.1 gCO2/kWh，17,537 点）** 与
+**真实 Qwen/Qwen2-7B-Instruct 推理功耗（满载 182.23W，校准 178.1W；空闲 46.36W）** 实测：
 
 - **真实 Table 1**：Always-Bridge 省 **34.15%**、CASB 省 **3.08%**、Oracle 省 **26.69%**（相对 Always-Full）。
-  本工作以真实 UK 碳强度（mean 125）与真实满载功耗（182W）测得，如实呈现。
-- **真实质量基线**：full PPL（wikitext-103）= **11.28**；全量 MMLU = humanities **0.699** / other **0.634** / social **0.778** / stem **0.638**。
+  本工作以真实 UK 碳强度（mean 125.1）与真实满载功耗（182W）测得，如实呈现。
+- **真实质量基线**：full PPL（wikitext-103）= **11.28**；全量 MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**。
 - **工程实测**：DSA-Triton 融合稀疏 kernel 省电 **10.9%**、速度 **-12.8%**、perf-per-watt **0.274**（约持平 full 0.280）。
 - **诚实负结果**：稀疏（窗口化）attention 作 bridge 在 Qwen2 上 **PPL 崩（141,978）**，证明
   "窗口化稀疏 attention 对 LLM 语义建模不够"，需更温和的精度控制机制。
@@ -65,8 +65,8 @@ CASB 把这一权衡显式化：**何时用近似注意力（低功耗、轻微�
 |---|---|
 | 硬件 | 单卡 NVIDIA A800 80GB（AutoDL）|
 | 模型 | Qwen/Qwen2-7B-Instruct |
-| 真实碳强度 | UK 2024 全年 17,537 点（30min，National Grid ESO API）；CAISO EPA eGRID 225.6 gCO2/kWh |
-| 功耗测量 | nvidia-smi 100ms 采样 + 校准（÷1.023）+ MANIFEST |
+| 真实碳强度 | UK 2024 全年 17,537 点（30min，National Grid ESO API）mean=125.1 / max=303；CAISO EPA eGRID 225.6 gCO2/kWh |
+| 功耗测量 | nvidia-smi 100ms 采样 + 校准（÷1.023）+ MANIFEST；满载 182.23W（校准 178.1W）、空闲 46.36W |
 | 质量 | PPL（wikitext-103）+ MMLU（lm-evaluation-harness 全量）|
 
 ---
@@ -88,20 +88,23 @@ CASB 把这一权衡显式化：**何时用近似注意力（低功耗、轻微�
 
 | 指标 | 值 | 方法 |
 |---|---|---|
-| full PPL（wikitext-103） | 11.28（24,756 tokens）| 本地 parquet + 绝对路径模型 |
-| full MMLU（全量） | hum 0.699 / other 0.634 / social 0.778 / stem 0.638 | lm-evaluation-harness |
+| full PPL（wikitext-103） | **11.28**（24,756 tokens，实测 11.2829）| 本地 parquet + 绝对路径模型 |
+| full MMLU（全量） | hum **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375** | lm-evaluation-harness |
+
+> 另：full MMLU（limit=50）：hum 0.7116 / other 0.7400 / social 0.7354 / stem 0.6379（小样本，供参考）。
 
 ### 4.3 DSA-bridge 工程实测（省电但质量待验证）
 
 | 配置 | 功耗（校准） | 速度 | perf-per-watt |
 |---|---|---|---|
 | full | 178.1W | 49.9 tok/s | **0.280** |
-| DSA-SDPA | 157.5W | 34.8 tok/s | 0.221 |
-| **DSA-Triton** | **158.7W** | **43.5 tok/s** | **0.274** |
+| DSA-SDPA（稀疏 mask） | 157.5W | 34.8 tok/s | 0.221 |
+| **DSA-Triton（融合 kernel）** | **158.7W** | **43.5 tok/s** | **0.274** |
 
-- **DSA-Triton**：省电 **10.9%** + 速度 **-12.8%** + perf-per-watt 约持平。
+- **DSA-Triton 实测细节**：A800 满载推理两次采样 —— 第 1 次 raw 160.7W / 校准 157.08W；第 2 次 raw 164.07W / 校准 160.38W（均值约 158.7W 校准）。
+- **省电 10.9%**（158.7W vs 178.1W 校准）+ **速度 -12.8%**（43.5 vs 49.9 tok/s）+ **perf-per-watt 约持平**（0.274 vs 0.280）。
 - 实现：通过 `attention_interface` 注册（不重写 forward，对齐接口、不 NaN）——解决了 H2O 稀疏 mask
-  在 Qwen2/transformers 5.16 上一直 NaN 的问题。
+  在 Qwen2/transformers 5.16 上一直 NaN 的问题；用 DSA 项目已验证的 Triton 融合 kernel（FlashAttention 式，跳远块）。
 
 ### 4.4 诚实负结果：稀疏 attention 的质量成本
 
