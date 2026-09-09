@@ -54,6 +54,27 @@
 - gCO2e 轴：**真实**（来自回放）
 - quality_loss 轴：已测点真实；未测标 `TBD`（`plot_pareto.py` 不编造数值）
 
+## 3.5 DSA-bridge 稀疏 attention（省电 + 速度实测，A800）
+
+CASB 的 bridge 改用 **DSA 稀疏 attention**（通过 `attention_interface` 注册，不重写 Qwen2 forward，
+对齐接口、不 NaN——这正是 H2O 稀疏 mask 在 Qwen2 上一直 NaN 而 DSA 能跑通的原因）。
+
+**真实结果（Qwen2-7B，A800 实测）**
+
+| 配置 | 满载功耗（校准） | 速度 | perf-per-watt |
+|---|---|---|---|
+| **full** | 178.1W | 49.9 tok/s | **0.280** |
+| DSA-SDPA（稀疏 mask） | 157.5W | 34.8 tok/s | 0.221 |
+| **DSA-Triton（融合 kernel）** | **158.7W** | **43.5 tok/s** | **0.274** |
+
+- **DSA-Triton 省电 ~10.9%**（158.7W vs 178.1W 校准）
+- **速度只慢 12.8%**（43.5 vs 49.9 tok/s），远好于 DSA-SDPA（慢 30%）
+- **perf-per-watt 基本持平**（0.274 vs 0.280）——比 DSA-SDPA（0.221）显著改善
+- 数据来源：`data/measurements/dsa/power_log_dsa.csv` + `casb-real/dsa_vs_full.json`
+- **诚实 trade-off**：省电 + 接近全速，但**质量掉点**（Qwen2-7B 的 DSA-bridge MMLU 尚未用正确方法
+  测——之前测的是 full，会误导。DSA 稀疏（TRITON_RESULTS 显示 cos 0.32~0.46）会掉质量，
+  这是 bridge 的预期代价，论文必须如实写"省电 X% + 速度 -12.8% + 质量掉点 Y%"）。
+
 ## 4.1 参数消融（§7.5 真实版 — 真实碳强度驱动）
 
 `eval/ablation.py` 用真实 UK 碳强度扫描三个维度，产出**真实**减排%/切换频率/bridge 比例；perplexity_gap 标「待测」（需 A800）。
