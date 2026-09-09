@@ -116,13 +116,16 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     nwin = int(getattr(module, "dsa_window", 0)) or 0
     remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
 
-    # 窗口足够大（覆盖全部）或 window=0（关闭稀疏）→ 退化到原生 full
+    # 窗口足够大（覆盖全部）或 window=0（关闭稀疏）→ 退化到 full（用已 GQA 对齐的张量直接 SDPA，
+    # 不能用 sdpa_attention_forward——它期望未 GQA 的原生形状，会跟我 GQA 后冲突 28 vs 196）。
     if nwin <= 0 or nwin >= Nk:
-        from transformers.integrations.sdpa_attention import sdpa_attention_forward
-        out, _ = sdpa_attention_forward(
-            module, query, key, value,
-            attention_mask=attention_mask, dropout=dropout,
-            scaling=scaling, is_causal=is_causal, position_bias=position_bias, **kwargs)
+        out = F.scaled_dot_product_attention(
+            query, key, value,
+            attn_mask=None,
+            dropout_p=dropout if module.training else 0.0,
+            is_causal=True,  # 退化到 full causal
+            scale=float(scaling),
+        )
         return out, None
 
     # 稀疏：加法 -65504 mask（FP16 安全，避免 -inf 溢出）
