@@ -1,0 +1,7 @@
+{
+  "model": "Qwen/Qwen2-7B-Instruct",
+  "mode": "bridge_k512",
+  "ppl": NaN,
+  "n_tokens": 9778,
+  "note": "H2O bridge sparse attention"
+}

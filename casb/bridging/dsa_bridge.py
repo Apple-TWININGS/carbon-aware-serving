@@ -21,9 +21,11 @@ from .dsa_interface import register_dsa_sparse_attn
 
 
 def enable_dsa_sparse_bridge(model, window: int = 16, remote_blocks: int = 2,
-                             block_size: int = 64) -> int:
+                             block_size: int = 64, kernel: str = "sdpa") -> int:
     """启用 DSA-bridge：注册稀疏 interface + 设 config._attn_implementation + 给每层打参数。
 
+    ``kernel``：'sdpa'（稀疏 -inf mask，稳）或 'triton'（DSA 融合 kernel，快）。
+    triton 路径需要 A800 上天 ``triton_dsa_attention`` 可 import（见 RUN_ON_A800 同步说明）。
     返回替换的 self_attn 层数。所有 Qwen2 权重保留（不改投影），只改 attention 实现。
     """
     register_dsa_sparse_attn(window=window, remote_blocks=remote_blocks)
@@ -40,5 +42,6 @@ def enable_dsa_sparse_bridge(model, window: int = 16, remote_blocks: int = 2,
         if name.endswith("self_attn"):
             module.dsa_window = window
             module.dsa_remote_blocks = remote_blocks
+            module.dsa_kernel = kernel
             n += 1
     return n

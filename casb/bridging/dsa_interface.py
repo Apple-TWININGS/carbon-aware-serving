@@ -57,11 +57,17 @@ def _sasa_mask(Nq: int, Nk: int, window: int, remote_blocks: int, device, dtype,
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                                  dropout=0.0, scaling=None, is_causal=None,
                                  position_bias=None, **kwargs):
-    """与 sdpa_attention_forward 签名一致的稀疏 attention。真跳过被 -inf 屏蔽的块。"""
+    """与 sdpa_attention_forward 签名一致的稀疏 attention。真跳过被 -inf 屏蔽的块。
+
+    kernel 由 module.dsa_kernel 决定：
+      - 'triton'（若模块设了）：走 DSA 项目的 Triton 融合 kernel（dsa_band_attention，FlashAttention 式，
+        单 kernel + 跳远块 + SRAM 不回写），应显著快于 Python 循环 / math 后端。
+      - 否则走 SDPA + 稀疏 -inf mask 兜底。
+    """
     if scaling is None:
         scaling = query.shape[-1] ** -0.5
-    # GQA 处理：Qwen2 下 query 头数(H)可能 > key/value 头数(KVH)。SDPA 不自动做 GQA，
-    # 需先把 key/value repeat 到 query 的 head 数，否则报 "H vs KVH 不匹配"。
+
+    # GQA 处理：Qwen2 下 query 头数(H)可能 > key/value 头数(KVH)。SDPA/Triton 均需先对齐。
     q_heads = query.shape[1]
     kv_heads = key.shape[1]
     if kv_heads != q_heads and (q_heads % kv_heads == 0):
@@ -69,17 +75,29 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
         key = key.repeat_interleave(g, dim=1)
         value = value.repeat_interleave(g, dim=1)
 
+    kernel = getattr(module, "dsa_kernel", "sdpa")
+
+    if kernel == "triton":
+        try:
+            from triton_dsa_attention import dsa_band_attention  # DSA 项目的融合 kernel
+            # 树距离偏置查找表（window+1，逐距离衰减；DSA kernel 读它）
+            nwin = int(getattr(module, "dsa_window", 16))
+            db = torch.linspace(0.0, -0.05, nwin + 1, device=query.device, dtype=torch.float32)
+            out = dsa_band_attention(query, key, value, db,
+                                     window=nwin, block=32, causal=True)
+            return out, None
+        except Exception as e:  # Triton 不可用/失败 -> 回退 SDPA 稀疏
+            print(f"[dsa_sparse] Triton kernel 不可用，回退 SDPA: {e}")
+
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
-    # 用我们自己的稀疏 mask（含因果+局部窗+远程），显式 (B,H,Nq,Nk)，支持增量解码
     attn_mask = _sasa_mask(Nq, Nk, module.dsa_window, module.dsa_remote_blocks,
                            query.device, query.dtype, batch=B, heads=H)
-    # SDPA bias 要求最后一维 contiguous（generate + KV cache 时 mask 可能是非连续视图）
     attn_mask = attn_mask.contiguous()
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
         dropout_p=dropout if module.training else 0.0,
-        is_causal=False,  # 因果已由 sparse mask 表达
+        is_causal=False,
     )
     return out, None
 
