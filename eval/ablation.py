@@ -71,7 +71,7 @@ def main() -> int:
     carbon = load_carbon(args.carbon)
     power = {"full": args.power_full, "bridge": args.power_bridge}
 
-    # 标定参数集（真实数据分位数做基准，覆写论文幻觉默认）
+    # 标定参数集（真实数据分位数做基准）
     s = sorted(carbon)
     q40 = s[int(0.4 * len(s))]
     q90 = s[int(0.9 * len(s))] if len(s) > 1 else s[0]

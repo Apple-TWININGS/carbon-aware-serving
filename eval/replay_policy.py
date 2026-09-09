@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CASB 离线回放引擎：把真实碳强度 + 真实策略决策 + 每模式功耗 → 真实 gCO2e/token。
 
-这是"把论文 Table 1 的合成数字换成真实可复现"的核心引擎，且**不需要 vLLM patch**。
+这是产出真实可复现 Table 1 的核心引擎，且**不需要 vLLM patch**。
 
 真实/诚实边界（哪些是真实的，哪些标注待测）：
   - 真实：碳强度 C(t)（fetch_carbon.py 下载的 uk_2024_full.csv，30min 粒度）
@@ -58,10 +58,10 @@ def _mean_power_from_log(path: str) -> float | None:
 
 
 def quantify_thresholds(carbon: list[float], low_q: float = 0.4, high_q: float = 0.9):
-    """基于真实碳强度分位数标定阈值，替代论文的幻觉默认值 (200/400)。
+    """基于真实碳强度分位数标定阈值。
 
-    说明：论文默认 th_low=200/th_high=400 是按 UK mean=223（幻觉值）定的；
-    真实 UK mean≈125，若沿用 200/400，策略几乎从不桥接（永远低于 th_high）。
+    默认 th_low=200/th_high=400 是按 UK mean=223 的假设定的；真实 UK mean≈125，
+    若沿用 200/400，策略几乎从不桥接（永远低于 th_high）。
     这里用真实数据的分位数（默认低 40%、高 90%），使阈值有意义、可复现。
     """
     s = sorted(carbon)
@@ -189,8 +189,8 @@ def main() -> int:
         "th_low": args.th_low, "th_high": args.th_high, "alpha": args.alpha,
         "power": {"full": power["full"], "bridge": power["bridge"],
                   "note": DEFAULT_POWER["note"]},
-        "honest_note": "碳强度/决策/切换频率为真实；full 功耗取真实 A800 基准均值(208.3W)，"
-                       "bridge 为推算值(0.68×full)。论文 Table 1 的合成数字将被真实 UK(max=303,mean=125) 取代。"
+        "honest_note": "碳强度/决策/切换频率为真实；full 功耗取真实 A800 基准均值，"
+                       "bridge 为推算值(0.68×full)。UK(max=303,mean=125) 为真实碳强度。"
     }
     with open(args.out + ".meta.json", "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)

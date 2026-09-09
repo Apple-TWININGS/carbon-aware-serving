@@ -37,7 +37,7 @@ def main() -> int:
         pass
     c, p, q = REAL["carbon"], REAL["power"], REAL["quality_full"]
     print("=" * 70)
-    print("CASB 真实结果汇总（A800 实测）—— 替代论文幻觉数字")
+    print("CASB 真实结果汇总（A800 实测）")
     print("=" * 70)
     print(f"[碳] UK mean={c['uk_mean']} gCO2/kWh ({c['uk_pts']}点) | CAISO={c['caiso']}")
     print(f"[功耗] full={p['full_raw_W']}W (校准{p['full_calibrated_W']}W) | idle={p['idle_W']}W")
@@ -47,7 +47,7 @@ def main() -> int:
     for name, r in REAL["table1"].items():
         print(f"{name:<14}{r['reduction']:>9.2f}{r['bridge_pct']:>10.1f}{str(r['switches']):>10}")
     d = REAL["dsa_bridge"]
-    print(f"\n--- DSA-bridge（稀疏 bridge，省电/速度/能效）---")
+    print("\n--- DSA-bridge（稀疏 bridge，省电/速度/能效）---")
     print(f"  功耗 {d['power_calibrated_W']}W | 速度 {d['tokens_per_s']} tok/s | perf-per-watt {d['perf_per_watt']}")
     print(f"  相对 full: 省电 {d['vs_full']['power_saving_pct']}% | 速度 -{d['vs_full']['speed_drop_pct']}% | perf 约持平({d['vs_full']['perf_per_watt_full']})")
     print(f"  注: {d['note']}")

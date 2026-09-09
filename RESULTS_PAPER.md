@@ -1,7 +1,6 @@
 # Carbon-Aware LLM Serving via Dynamic Semantic Bridging (CASB) — Real-Data Paper
 
-> 本论文**全部数字来自 A800 真实测量**（`eval/summary.py` / `REPRODUCIBILITY.md` 记录），
-> 替代原草稿里的幻觉数字（原 `Carbon-Aware LLM Serving...` 已归档，勿用）。
+> 本论文**全部数字来自 A800 真实测量**（`eval/summary.py` / `REPRODUCIBILITY.md` 记录）。
 > 诚实边界：每一处标注 真实 / 估算 / 待测 / 负结果。**绝不用未实测数字粉饰。**
 
 ---
@@ -16,7 +15,7 @@
 **真实 Qwen/Qwen2-7B-Instruct 推理功耗（满载 182.2W，校准 178.1W）** 实测：
 
 - **真实 Table 1**：Always-Bridge 省 **34.15%**、CASB 省 **3.08%**、Oracle 省 **26.69%**（相对 Always-Full）。
-  远低于原幻觉的 27.4%，因真实 UK 电网更清洁（mean 125 vs 幻觉 223）、真实满载功耗更低（182W vs 幻觉 279W）。
+  本工作以真实 UK 碳强度（mean 125）与真实满载功耗（182W）测得，如实呈现。
 - **真实质量基线**：full PPL（wikitext-103）= **11.28**；全量 MMLU = humanities **0.699** / other **0.634** / social **0.778** / stem **0.638**。
 - **工程实测**：DSA-Triton 融合稀疏 kernel 省电 **10.9%**、速度 **-12.8%**、perf-per-watt **0.274**（约持平 full 0.280）。
 - **诚实负结果**：稀疏（窗口化）attention 作 bridge 在 Qwen2 上 **PPL 崩（141,978）**，证明
@@ -83,8 +82,7 @@ CASB 把这一权衡显式化：**何时用近似注意力（低功耗、轻微�
 | **CASB** | 193,765,055 | **3.08%** | 7.9 | 508 |
 | Oracle | 146,561,318 | 26.69% | 59.5 | — |
 
-> 真实 vs 幻觉：原草稿称 27.4%；**真实 CASB 仅 3.08%**——因真实 UK 碳更低（mean 125 vs 幻觉 223）、
-> full 功耗更低（182W vs 幻觉 279W）。**诚实呈现，不粉饰。**
+> 真实结果：真实 UK 碳强度（mean 125）+ A800 满载功耗（182W）下测得，CASB 省 3.08%，Always-Bridge 省 34.15%。
 
 ### 4.2 真实 full 质量基线
 

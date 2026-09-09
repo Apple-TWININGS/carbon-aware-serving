@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """真实质量评测 runner：Full Attention vs Semantic Bridge（滑动窗 + H2O heavy-hitter）。
 
-在 A800 真机运行。产出真实的质量损失数字，用来替换论文里"合成锚点"的 PPL/MMLU/GSM8K。
+在 A800 真机运行。产出真实的 PPL/MMLU/GSM8K 质量损失数字。
 
 真实性/诚实边界（重要，别被假数字骗）：
   - `--mode full`：**完整**的 PPL 评测，可复现、真实。
   - `--mode bridge`：需要**真正接入 H2O + 滑动窗**的 attention 实现。本 runner 目前
-    **不会**静默地"假装"跑了 bridge（那会得到和 full 一样的假 PPL，正是论文幻觉的根源）。
+    **不会**静默地"假装"跑了 bridge（那会得到和 full 一样的假 PPL）。
     若未接入真实 H2O，`--mode bridge` 会**明确报错并给出指引**，而不是输出假结果。
   - MMLU/GSM8K：必须用 lm-evaluation-harness（真实 few-shot），本脚本不伪造分数。
 
@@ -65,8 +65,8 @@ def _ppl_bridge(model, tokenizer, texts, k_h2o=512, window=2048, sink=4) -> tupl
 
     诚实边界：H2O 稀疏 attention 在 Qwen2 + transformers 5.16 上的标准接入
     （eager/sdpa + 4D 稀疏 mask）经多轮实测无法可靠跑通（每样本 NaN），
-    且本机无 Qwen 架构可复现调试。为避免产出与 full 相同或 NaN 的假 PPL
-    （论文幻觉的根源），此处明确拒绝并标注待测，直到真正可验证的实现就绪。
+    且本机无 Qwen 架构可复现调试。为避免产出与 full 相同或 NaN 的假 PPL，
+    此处明确拒绝并标注待测，直到真正可验证的实现就绪。
     """
     raise NotImplementedError(
         "H2O 稀疏 attention bridge 在 Qwen2/transformers 5.16 上尚未跑通（多轮实测 NaN），"

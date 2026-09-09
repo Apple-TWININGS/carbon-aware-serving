@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""真实电网碳强度下载器 — 把论文 §6.4 的合成 trace 换成真实数据。
+"""真实电网碳强度下载器 — 采集真实时序碳强度。
 
 三个真实来源（按可达性/免 key 排序）：
   1. UK  —— National Grid ESO「Carbon Intensity API」（carbonintensity.org.uk，免费、无需 key）
@@ -24,7 +24,7 @@
 诚实边界：
   - UK API 为半小时粒度（30min），非论文的 5min；如需 5min 需用 Elexon BMRS（需下载方自行开通 API key）。
   - 本机对 CAISO/RTE 的实时 API 不可达。CAISO 改用 **EPA eGRID 年度/子区真实平均碳强度**（CAMX）：
-    非时序、单一年均值，无法驱动逐帧切换，但作为 CAISO 区真实基准（比论文幻觉 mean=251 更接近实际）。
+    非时序、单一年均值，无法驱动逐帧切换，但作为 CAISO 区真实基准（225.6 gCO2/kWh）。
   - 用法新增 --source egrid（读已下载的 eGRID xlsx），提供 CAISO 真实碳强度常数。
   - **RTE/France** 实时碳强度需凭据：RTE 官网 API（services.rte-france.com，需申请 token）
     或 electricitymaps（api.electricitymap.org，需 API key）。两者本机均无凭据、不可达；

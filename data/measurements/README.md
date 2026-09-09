@@ -59,8 +59,8 @@ python scripts/_e2e_smoke.py
 - 验证采集→复现整条链路的**正确性与确定性**
 - 本地开发、CI、无 GPU 环境
 
-**这不是发表数据。** 论文 Table 1 的 5.018 gCO2e/1M tok 必须用：
-1. **真实 GPU 功耗**：在 AutoDL / 8×H100 上跑 `collect_16s.py`（自动走 nvidia-smi）
+**这不是发表数据。** 发表所需数据必须用：
+1. **真实 GPU 功耗**：在 AutoDL / A800 上跑 `collect_16s.py`（自动走 nvidia-smi）
 2. **真实电网碳强度**：把合成 trace 换成 Elexon(CAISO/RTE) 5 分钟数据，
    写入 `carbon_trace.csv` 同网格即可，**无需改代码**
 
