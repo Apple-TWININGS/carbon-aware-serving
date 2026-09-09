@@ -29,14 +29,11 @@ def main() -> int:
     ap.add_argument("--lpips", action="store_true", help="用 LPIPS（需 lpips 包）而非 PSNR")
     args = ap.parse_args()
 
-    import numpy as np
 
     try:
         import cv2  # noqa: F401
     except ImportError as e:
         raise RuntimeError("需要 opencv-python；缺失则 fail-fast（不随机兜底，保证可复现）") from e
-
-    from casb_multimodal_qubo import select_keyframes  # 见下方内联定义说明
 
     print(f"[bench] videos={args.video} budgets={args.budget} metric={'lpips' if args.lpips else 'psnr'}")
 

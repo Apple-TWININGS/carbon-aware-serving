@@ -33,10 +33,9 @@ def main() -> int:
     args = ap.parse_args()
 
     import torch
+    from casb.bridging.dsa_bridge import enable_dsa_sparse_bridge
     from datasets import load_dataset
     from transformers import AutoModelForCausalLM, AutoTokenizer
-
-    from casb.bridging.dsa_bridge import enable_dsa_sparse_bridge
 
     SNAP = args.model
     tok = AutoTokenizer.from_pretrained(SNAP, local_files_only=True)
