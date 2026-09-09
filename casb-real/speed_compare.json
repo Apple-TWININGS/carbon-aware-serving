@@ -1,0 +1,12 @@
+[
+  {
+    "config": "FULL",
+    "tokens_per_s": 49.9,
+    "generations": 10
+  },
+  {
+    "config": "DSA",
+    "tokens_per_s": 34.8,
+    "generations": 3
+  }
+]

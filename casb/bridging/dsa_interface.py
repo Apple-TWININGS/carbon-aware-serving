@@ -87,11 +87,16 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                 dsa_band_attention = None
         if dsa_band_attention is not None:
             nwin = int(getattr(module, "dsa_window", 16))
-            db = torch.linspace(0.0, -0.05, nwin + 1, device=query.device, dtype=torch.float32)
-            out = dsa_band_attention(query, key, value, db,
-                                     window=nwin, block=32, causal=True)
-            return out, None
-        # 没拿到 triton kernel -> 回退 SDPA
+            # Triton kernel 对 N 不是 block(32) 整数倍时数值不稳定（在线 softmax 边界 NaN）。
+            # 仅当 Nq/Nk 都对齐 block 时用 Triton，否则回退 SDPA（对任意 N 都 finite）。
+            block = 32
+            aligned = (query.shape[2] % block == 0) and (key.shape[2] % block == 0)
+            if aligned:
+                db = torch.linspace(0.0, -0.05, nwin + 1, device=query.device, dtype=torch.float32)
+                out = dsa_band_attention(query, key, value, db,
+                                         window=nwin, block=block, causal=True)
+                return out, None
+            # 不对齐 -> 走下方 SDPA 兜底
 
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
