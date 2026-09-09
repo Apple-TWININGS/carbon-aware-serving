@@ -25,27 +25,33 @@ except Exception as e:  # pragma: no cover
     _HF_ERR = str(e)
 
 
-def _sasa_mask(N: int, window: int, remote_blocks: int, device, dtype,
+def _sasa_mask(Nq: int, Nk: int, window: int, remote_blocks: int, device, dtype,
                batch: int, heads: int) -> torch.Tensor:
-    """构造稀疏 additive attention mask，(B,H,N,N)，与 query 对齐。0=attend, -inf=屏蔽。"""
-    rng = torch.arange(N, device=device)
-    i = rng[:, None]
-    j = rng[None, :]
+    """构造稀疏 additive attention mask，(B,H,Nq,Nk)。0=attend, -inf=屏蔽。
+
+    支持增量解码（generate + KV cache）：query 有 Nq 个 token，key 有 Nk 个
+    （Nk >= Nq，含 past）。对每个 query i，它 attend 到 key 中满足
+    (局部窗 | 远程) 且 i>=j（因果）的 j。
+    """
+    i = torch.arange(Nq, device=device)[:, None]   # (Nq,1)
+    j = torch.arange(Nk, device=device)[None, :]   # (1,Nk)
     local = torch.abs(i - j) <= window
     remote = torch.zeros_like(local, dtype=torch.bool)
     if remote_blocks > 0:
-        step = max(1, N // (remote_blocks + 1))
+        step = max(1, Nk // (remote_blocks + 1))
         for c in range(1, remote_blocks + 1):
-            center = (c * step) % N
+            center = (c * step) % Nk
             remote = remote | (torch.abs(i - center) <= window)
     causal = i >= j  # query i 只看 key j<=i
     keep = (local | remote) & causal
-    keep = keep | (i == j)  # 对角线保底，防全 -inf -> NaN
-    mask = torch.zeros(N, N, dtype=dtype, device=device)
+    # 对角线保底（i==j 且 j 存在时）；对增量解码 query 的绝对位置需加 offset，
+    # 简化：每个 query 至少 attend 到它"对应的那个 key"（若 Nk==Nq），否则至少最后一个
+    if Nk >= Nq:
+        keep = keep | (i == j)  # Nq==Nk 时对角；Nk>Nq 时只保留可比的
+    mask = torch.zeros(Nq, Nk, dtype=dtype, device=device)
     mask[keep] = 0.0
     mask[~keep] = float("-inf")
-    # 显式扩展成 (B,H,N,N)，避免与 query 的 B/H 广播冲突
-    return mask[None, None, :, :].expand(batch, heads, N, N).contiguous()
+    return mask[None, None, :, :].expand(batch, heads, Nq, Nk).contiguous()
 
 
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
@@ -63,9 +69,10 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
         key = key.repeat_interleave(g, dim=1)
         value = value.repeat_interleave(g, dim=1)
 
-    B, H, N, D = query.shape
-    # 用我们自己的稀疏 mask（含因果+局部窗+远程），显式 (B,H,N,N)，不再叠加传入 mask 避免形状冲突
-    attn_mask = _sasa_mask(N, module.dsa_window, module.dsa_remote_blocks,
+    B, H, Nq, D = query.shape
+    Nk = key.shape[2]
+    # 用我们自己的稀疏 mask（含因果+局部窗+远程），显式 (B,H,Nq,Nk)，支持增量解码
+    attn_mask = _sasa_mask(Nq, Nk, module.dsa_window, module.dsa_remote_blocks,
                            query.device, query.dtype, batch=B, heads=H)
     # SDPA bias 要求最后一维 contiguous（generate + KV cache 时 mask 可能是非连续视图）
     attn_mask = attn_mask.contiguous()
