@@ -80,8 +80,8 @@ DEFAULT_POWER = {"full": 182.23, "bridge": 120.0,
 
 
 def replay(carbon: list[float], power: dict, th_low: float, th_high: float,
-           alpha: float = 0.3) -> dict:
-    """跑 Always-Full / Always-Bridge / CASB / Oracle 四种策略，返回 gCO2e+统计。"""
+           alpha: float = 0.3, fixed_every: int = 0) -> dict:
+    """跑 Always-Full / Always-Bridge / CASB / FixedPeriod / Oracle 五种策略，返回 gCO2e+统计。"""
     dt_hr = 0.5  # 30min 粒度
     res: dict = {}
 
@@ -103,6 +103,18 @@ def replay(carbon: list[float], power: dict, th_low: float, th_high: float,
     n_bridge = sum(1 for m in modes if m.mode == "bridge")
     sw = sum(1 for i in range(1, len(modes)) if modes[i].mode != modes[i - 1].mode)
     res["CASB"] = {"gco2e": casb_g, "n_full": n_full, "n_bridge": n_bridge, "switches": sw}
+
+    # 3.5) Fixed-Period（固定周期轮询）：每 fixed_every 步强制切 bridge（不预测），
+    #      作为"无脑轮询"对照 baseline（祖安大帝建议）。fixed_every<=0 时禁用。
+    if fixed_every > 0:
+        fp_modes = ["bridge" if (i % fixed_every) < (fixed_every // 2) else "full"
+                    for i in range(len(carbon))]
+        fp_g = sum(power[m] * c * dt_hr for m, c in zip(fp_modes, carbon))
+        nf = sum(1 for m in fp_modes if m == "full")
+        nb = sum(1 for m in fp_modes if m == "bridge")
+        fp_sw = sum(1 for i in range(1, len(fp_modes)) if fp_modes[i] != fp_modes[i - 1])
+        res[f"FixedPeriod-{fixed_every}"] = {"gco2e": fp_g, "n_full": nf,
+                                             "n_bridge": nb, "switches": fp_sw}
 
     # 4) Oracle：完美前瞻，每步选当前碳更低（更清洁）的模式 = 低碳才 bridge（理想下界）。
     #    注意：低碳（c < th_low）才切 bridge（省电）。旧版写错成 c > th_low（高碳反而 bridge），
@@ -144,6 +156,8 @@ def main() -> int:
     p.add_argument("--power-full", type=float, default=DEFAULT_POWER["full"])
     p.add_argument("--power-bridge", type=float, default=DEFAULT_POWER["bridge"])
     p.add_argument("--power-log", help="可选：collect_16s 产出的 power_log.csv，用其 power_w 均值定 full 功耗")
+    p.add_argument("--fixed-every", type=int, default=0,
+                   help="固定周期轮询 baseline：每 fixed_every 步强制切 bridge（0=禁用）")
     args = p.parse_args()
 
     # 若给 power_log，用其真实均值覆盖 full 功耗（默认值 208.3W 是历史实测，这里直接用真机日志）。
@@ -161,7 +175,7 @@ def main() -> int:
               f"(论文默认200/400 对真实UK过宽松)", file=sys.stderr)
 
     power = {"full": args.power_full, "bridge": args.power_bridge}
-    res = replay(carbon, power, args.th_low, args.th_high, args.alpha)
+    res = replay(carbon, power, args.th_low, args.th_high, args.alpha, args.fixed_every)
     full_g = res["Always-Full"]["gco2e"]
 
     print(f"真实碳强度: n={len(carbon)}  min={min(carbon)} max={max(carbon)} "
