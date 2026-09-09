@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+import sys
+
 import torch
 import torch.nn.functional as F
 
@@ -121,7 +123,7 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                 from bigmodel.dsa_attention.triton_dsa_attention import dsa_band_attention
             except Exception:
                 dsa_band_attention = None
-        
+
         if dsa_band_attention is not None:
             nwin = int(getattr(module, "dsa_window", 16))
             block = 32
@@ -136,9 +138,15 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
 
-    # 短序列（Nk <= 4096）直接用原生 is_causal=True（SDPA 自动做因果），DSA=完整 full（无差异）。
+    import os as _os
+    if _os.environ.get("DEBUG_DSA", "0") == "1":
+        print(f"[DEBUG_DSA] Nq={Nq} Nk={Nk} window={getattr(module, 'dsa_window', None)} "
+              f"kernel={getattr(module, 'dsa_kernel', None)} 短序列分支={Nk <= 8192}",
+              file=sys.stderr)
+
+    # 短序列（Nk <= 8192）直接用原生 is_causal=True（SDPA 自动做因果），DSA=完整 full（无差异）。
     # 避免手动 bool mask 与原生 attention 的细微差异（logits 差 2.44）导致 PPL 崩。
-    if Nk <= 4096:
+    if Nk <= 8192:
         out = F.scaled_dot_product_attention(
             query, key, value,
             dropout_p=dropout if module.training else 0.0,
