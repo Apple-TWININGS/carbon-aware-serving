@@ -54,6 +54,23 @@ def _sasa_mask(Nq: int, Nk: int, window: int, remote_blocks: int, device, dtype,
     return mask[None, None, :, :].expand(batch, heads, Nq, Nk).contiguous()
 
 
+def _sasa_bool(Nq: int, Nk: int, window: int, remote_blocks: int, device) -> torch.Tensor:
+    """布尔 sparse mask (Nq,Nk)：True=attend, False=屏蔽。比 additive -inf 更稳（fp16 友好）。"""
+    i = torch.arange(Nq, device=device)[:, None]
+    j = torch.arange(Nk, device=device)[None, :]
+    local = torch.abs(i - j) <= window
+    remote = torch.zeros_like(local, dtype=torch.bool)
+    if remote_blocks > 0:
+        step = max(1, Nk // (remote_blocks + 1))
+        for c in range(1, remote_blocks + 1):
+            center = (c * step) % Nk
+            remote = remote | (torch.abs(i - center) <= window)
+    causal = i >= j
+    keep = (local | remote) & causal
+    keep = keep | (i == j)
+    return keep
+
+
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                                  dropout=0.0, scaling=None, is_causal=None,
                                  position_bias=None, **kwargs):
@@ -104,8 +121,25 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
 
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
-    attn_mask = _sasa_mask(Nq, Nk, module.dsa_window, module.dsa_remote_blocks,
-                           query.device, query.dtype, batch=B, heads=H)
+    # 用布尔 sparse mask（True=attend, False=屏蔽），并叠加父层的 attention_mask（causal/padding）。
+    # 避免 additive -inf 在 fp16 SDPA 里可能被错误处理导致 PPL 崩塌（与 window 无关的症状）。
+    nwin = int(getattr(module, "dsa_window", 128)) or 128
+    remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
+    keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
+    # 若父层给了 attention_mask（padding/causal），与之合并（True=可用）
+    if attention_mask is not None:
+        # 父层 mask 可能是 (B,1,Nq,Nk) float additive 或 bool；取"可用"部分
+        try:
+            if attention_mask.dtype == torch.bool:
+                merged = keep[None, None] & attention_mask
+            else:
+                merged = keep[None, None].to(attention_mask.dtype)
+                merged = merged * (attention_mask != float("-inf")).bool()
+            attn_mask = merged.bool()
+        except Exception:
+            attn_mask = keep[None, None].expand(B, H, Nq, Nk)
+    else:
+        attn_mask = keep[None, None].expand(B, H, Nq, Nk)
     attn_mask = attn_mask.contiguous()
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
