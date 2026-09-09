@@ -93,38 +93,18 @@ def get_call_count() -> int:
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
                                  dropout=0.0, scaling=None, is_causal=None,
                                  position_bias=None, **kwargs):
-    if scaling is None:
-        scaling = query.shape[-1] ** -0.5
-    _CALL_COUNT[0] += 1
-
-    # GQA 处理
-    q_heads = query.shape[1]
-    kv_heads = key.shape[1]
-    if kv_heads != q_heads and (q_heads % kv_heads == 0):
-        g = q_heads // kv_heads
-        key = key.repeat_interleave(g, dim=1)
-        value = value.repeat_interleave(g, dim=1)
-
-    # ===== 【修复】当 is_causal=True 时，必须设置 attn_mask=None =====
-    from torch.nn.attention import SDPBackend, sdpa_kernel
-
-    # 判断是否使用因果
-    use_causal = is_causal if is_causal is not None else True
-
-    # 如果使用因果，强制 attn_mask=None
-    if use_causal:
-        attention_mask = None
-
-    with sdpa_kernel(SDPBackend.MATH):
-        out = F.scaled_dot_product_attention(
-            query, key, value,
-            attn_mask=attention_mask,  # 因果时这里必须是 None
-            dropout_p=dropout if module.training else 0.0,
-            is_causal=use_causal,
-            scale=scaling,
-        )
+    # ===== 【什么都不做，直接返回原始实现】=====
+    from transformers.integrations.sdpa_attention import sdpa_attention_forward
+    out, _ = sdpa_attention_forward(
+        module, query, key, value,
+        attention_mask=attention_mask,
+        dropout=dropout,
+        scaling=scaling,
+        is_causal=is_causal,
+        position_bias=position_bias,
+        **kwargs
+    )
     return out, None
-
 
 def register_dsa_sparse_attn(window: int = 16, remote_blocks: int = 2,
                              block_size: int = 64, register_key: str = "dsa_sparse") -> bool:

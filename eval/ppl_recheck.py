@@ -43,40 +43,51 @@ def main() -> int:
     texts = [t for t in ds["text"] if t.strip()][: args.n]
     print(f"[recheck] n={len(texts)} window={args.window} kernel={args.kernel}")
 
-    def ppl(model) -> float:
-        model.eval()
-        tnll = 0.0
-        ttok = 0.0
-        ok = 0
-        with torch.no_grad():
-            for t in texts:
-                enc = tok(t, return_tensors="pt", truncation=True, max_length=2048).to("cuda")
-                out = model(**enc, labels=enc["input_ids"].clone())
-                l = out.loss.item()
-                if l == l:  # 非 NaN
-                    tnll += l * enc["input_ids"].shape[-1]
-                    ttok += enc["input_ids"].shape[-1]
-                    ok += 1
-        if ttok <= 0:
-            return float("nan")
-        p = math.exp(tnll / ttok)
-        print(f"  nll={tnll:.1f} tok={int(ttok)} ok={ok}/{len(texts)} ppl={p:.4f}")
-        return p
+    def compute_ppl(model_fn, texts, max_len=256):
+        """每个文本单独加载模型，避免状态污染"""
+        total_loss = 0.0
+        total_tokens = 0
+        
+        for text in texts:
+            if not text.strip():
+                continue
+                
+            # 每个文本重新加载模型
+            model = model_fn()
+            model.eval()
+            
+            with torch.no_grad():
+                inputs = tok(text, return_tensors='pt', truncation=True, max_length=max_len)
+                input_ids = inputs['input_ids'].to('cuda')
+                outputs = model(input_ids=input_ids, labels=input_ids, use_cache=False)
+                loss = outputs.loss
+                if loss is not None:
+                    n_tokens = input_ids.shape[1]
+                    total_loss += loss.item() * n_tokens
+                    total_tokens += n_tokens
+            
+            del model
+            torch.cuda.empty_cache()
+        
+        return math.exp(total_loss / total_tokens) if total_tokens > 0 else float('nan')
 
     # 1) full 基线（同一协议）
-    model = AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
-                                                 dtype=torch.float16, local_files_only=True)
     print("=== full (same protocol) ===")
-    p_full = ppl(model)
-    del model
-    torch.cuda.empty_cache()
+    def load_full():
+        return AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
+                                                     dtype=torch.float16, local_files_only=True)
+    p_full = compute_ppl(load_full, texts)
+    print(f"full PPL = {p_full:.4f}")
 
     # 2) DSA-bridge（同一协议；先 full 后 bridge 确保基线一致）
-    model = AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
-                                                 dtype=torch.float16, local_files_only=True)
-    enable_dsa_sparse_bridge(model, window=args.window, remote_blocks=2, kernel=args.kernel)
     print(f"=== DSA-bridge (window={args.window}, {args.kernel}) ===")
-    p_bridge = ppl(model)
+    def load_dsa():
+        model = AutoModelForCausalLM.from_pretrained(SNAP, device_map="cuda",
+                                                     dtype=torch.float16, local_files_only=True)
+        enable_dsa_sparse_bridge(model, window=args.window, remote_blocks=2, kernel=args.kernel)
+        return model
+    p_bridge = compute_ppl(load_dsa, texts)
+    print(f"DSA-bridge PPL = {p_bridge:.4f}")
 
     print("\n=== 结果 ===")
     print(f"full PPL        = {p_full:.4f}")
