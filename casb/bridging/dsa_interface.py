@@ -25,8 +25,9 @@ except Exception as e:  # pragma: no cover
     _HF_ERR = str(e)
 
 
-def _sasa_mask(N: int, window: int, remote_blocks: int, device, dtype) -> torch.Tensor:
-    """构造稀疏 additive attention mask（0=attend, -inf=屏蔽）。局部窗 + 路由远程 + 因果。"""
+def _sasa_mask(N: int, window: int, remote_blocks: int, device, dtype,
+               batch: int, heads: int) -> torch.Tensor:
+    """构造稀疏 additive attention mask，(B,H,N,N)，与 query 对齐。0=attend, -inf=屏蔽。"""
     rng = torch.arange(N, device=device)
     i = rng[:, None]
     j = rng[None, :]
@@ -43,7 +44,8 @@ def _sasa_mask(N: int, window: int, remote_blocks: int, device, dtype) -> torch.
     mask = torch.zeros(N, N, dtype=dtype, device=device)
     mask[keep] = 0.0
     mask[~keep] = float("-inf")
-    return mask
+    # 显式扩展成 (B,H,N,N)，避免与 query 的 B/H 广播冲突
+    return mask[None, None, :, :].expand(batch, heads, N, N).contiguous()
 
 
 def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
@@ -53,17 +55,13 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
     if scaling is None:
         scaling = query.shape[-1] ** -0.5
     B, H, N, D = query.shape
-    sparse = _sasa_mask(N, module.dsa_window, module.dsa_remote_blocks,
-                        query.device, query.dtype)
-    # 与传入的 attention_mask（因果/位置）合并：sparse 里非 keep 处 -inf，其余维持 attention_mask
-    if attention_mask is not None:
-        attn_mask = attention_mask + sparse[None, None, :, :]
-    else:
-        attn_mask = sparse[None, None, :, :]
+    # 用我们自己的稀疏 mask（含因果+局部窗+远程），显式 (B,H,N,N)，不再叠加传入 mask 避免形状冲突
+    attn_mask = _sasa_mask(N, module.dsa_window, module.dsa_remote_blocks,
+                           query.device, query.dtype, batch=B, heads=H)
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
         dropout_p=dropout if module.training else 0.0,
-        is_causal=False,  # 已由 sparse/causal 表达
+        is_causal=False,  # 因果已由 sparse mask 表达
     )
     return out, None
 
