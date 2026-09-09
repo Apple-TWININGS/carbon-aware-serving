@@ -79,15 +79,19 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
 
     if kernel == "triton":
         try:
-            from triton_dsa_attention import dsa_band_attention  # DSA 项目的融合 kernel
-            # 树距离偏置查找表（window+1，逐距离衰减；DSA kernel 读它）
+            from triton_dsa_attention import dsa_band_attention  # 顶层可 import（/root/autodl-tmp 下）
+        except Exception:
+            try:
+                from bigmodel.dsa_attention.triton_dsa_attention import dsa_band_attention  # DSA 项目路径
+            except Exception:
+                dsa_band_attention = None
+        if dsa_band_attention is not None:
             nwin = int(getattr(module, "dsa_window", 16))
             db = torch.linspace(0.0, -0.05, nwin + 1, device=query.device, dtype=torch.float32)
             out = dsa_band_attention(query, key, value, db,
                                      window=nwin, block=32, causal=True)
             return out, None
-        except Exception as e:  # Triton 不可用/失败 -> 回退 SDPA 稀疏
-            print(f"[dsa_sparse] Triton kernel 不可用，回退 SDPA: {e}")
+        # 没拿到 triton kernel -> 回退 SDPA
 
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
