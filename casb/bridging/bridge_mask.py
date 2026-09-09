@@ -68,10 +68,12 @@ def build_bridge_mask(n: int, k_h2o: int = 512, sink: int = 4,
     # 最终 mask：只有 causal 且 keep 的位置才 attend
     final = causal & keep
 
-    # 转 float mask：1.0 attend, 0.0 屏蔽（再乘大负数）。用 bool->float 然后 0 处设 -inf
+    # 转 float mask：0 处 attend，非保留处用大负数屏蔽。
+    # 注意：不用 float('-inf')，因为在 float16 下 -inf 与 exp 组合可能产生 NaN；
+    # 用 -1e4 足够压制 attention 分数（softmax 后约等于 0），同时数值稳定。
     mask = torch.zeros(N, N, dtype=dtype, device=device)
     mask[final] = 0.0
-    mask[~final] = float("-inf")
+    mask[~final] = -10000.0
     return mask
 
 
