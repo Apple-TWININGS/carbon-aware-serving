@@ -135,25 +135,21 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
 
     B, H, Nq, D = query.shape
     Nk = key.shape[2]
-    # fp16 -60000 加法 mask（与 query 同 dtype，避免 invalid dtype；-60000 远低于 fp16 可表示范围，
-    # softmax 后≈0，且不会溢出）。叠加父层 attention_mask（保留 padding/causal）。
+    # bool mask（True=attend）——PyTorch 原生 SDPA 对 bool mask 最稳定，不产生 NaN/溢出。
     nwin = int(getattr(module, "dsa_window", 128)) or 128
     remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
     keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
-    add = torch.zeros(Nq, Nk, dtype=query.dtype, device=query.device)
-    add[~keep] = -60000.0
     if attention_mask is not None:
-        # 父层 mask：bool(True=attend)或 additive float；转成与 query 同 dtype 的 additive 后叠加
         try:
             if attention_mask.dtype == torch.bool:
-                parent = torch.where(attention_mask, 0.0, -60000.0).to(query.dtype)
+                merged = keep[None, None] & attention_mask
             else:
-                parent = attention_mask.to(query.dtype)
-            attn_mask = (add.unsqueeze(0).unsqueeze(0) + parent).contiguous()
+                merged = keep[None, None] & (attention_mask != float("-inf"))
         except Exception:
-            attn_mask = add[None, None].expand(B, H, Nq, Nk).contiguous()
+            merged = keep[None, None].expand(B, H, Nq, Nk)
     else:
-        attn_mask = add[None, None].expand(B, H, Nq, Nk).contiguous()
+        merged = keep[None, None].expand(B, H, Nq, Nk)
+    attn_mask = merged.contiguous().bool()  # SDPA 原生吃 bool
     out = F.scaled_dot_product_attention(
         query, key, value, attn_mask=attn_mask,
         dropout_p=dropout if module.training else 0.0,
