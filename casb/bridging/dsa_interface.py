@@ -144,44 +144,14 @@ def dsa_sparse_attention_forward(module, query, key, value, attention_mask=None,
               f"kernel={getattr(module, 'dsa_kernel', None)} 短序列分支={Nk <= 8192}",
               file=sys.stderr)
 
-    # 短序列（Nk <= 8192）直接用原生 is_causal=True（SDPA 自动做因果），DSA=完整 full（无差异）。
-    # 明确传 scale=scaling（Qwen2 用 head_dim^-0.5，缺了会 double/漏 scale 导致 PPL 崩 1万倍）。
-    if Nk <= 8192:
-        out = F.scaled_dot_product_attention(
-            query, key, value,
-            attn_mask=None,  # 不加 mask，SDPA 自动做因果
-            dropout_p=dropout if module.training else 0.0,
-            is_causal=True,
-            scale=float(scaling),  # 关键：显式传 Qwen2 的 scaling
-        )
-        return out, None
-
-    # 长序列才用稀疏 mask（bool True=attend）
-    nwin = int(getattr(module, "dsa_window", 128)) or 128
-    remote = int(getattr(module, "dsa_remote_blocks", 2) or 2)
-    keep = _sasa_bool(Nq, Nk, nwin, remote, device=query.device)  # (Nq,Nk) bool, True=attend
-
-    # 合并父层 mask
-    if attention_mask is not None:
-        try:
-            if attention_mask.dtype == torch.bool:
-                merged = keep[None, None] & attention_mask
-            else:
-                # 父层是 float mask (-inf/0)，先转 bool 再合并
-                merged = keep[None, None] & (attention_mask != float("-inf"))
-        except Exception:
-            # 如果合并失败（维度不匹配等），回退到只用 sparse mask
-            merged = keep[None, None].expand(B, H, Nq, Nk)
-    else:
-        merged = keep[None, None].expand(B, H, Nq, Nk)
-
-    # SDPA 原生吃 bool mask，绝对稳定！
-    attn_mask = merged.contiguous().bool()
+    # 诊断：强制全因果（is_causal=True + scale=scaling），完全禁用稀疏。
+    # 若 PPL=full，说明稀疏 mask 是崩的原因；若仍崩，说明 scale/注册更深问题。
     out = F.scaled_dot_product_attention(
         query, key, value,
-        attn_mask=attn_mask,
+        attn_mask=None,
         dropout_p=dropout if module.training else 0.0,
-        is_causal=False,
+        is_causal=True,
+        scale=float(scaling),
     )
     return out, None
 
