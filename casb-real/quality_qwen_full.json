@@ -1,0 +1,7 @@
+{
+  "model": "Qwen/Qwen2-7B-Instruct",
+  "mode": "full",
+  "ppl": 16.8274,
+  "n_tokens": 1400,
+  "note": "\u771f\u5b9e full PPL (A800, \u672c\u5730\u6a21\u578b)"
+}
