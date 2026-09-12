@@ -22,6 +22,14 @@ FILES = [
      "data/results/consolidation_a800.json"),
     ("/root/autodl-tmp/lever_audit/coldstart.json",
      "data/results/coldstart_a800.json"),
+    ("/root/autodl-tmp/lever_audit/coldstart_variants.json",
+     "data/results/coldstart_variants_a800.json"),
+    ("/root/autodl-tmp/lever_audit/fast_wake.json",
+     "data/results/fast_wake_a800.json"),
+    ("/root/autodl-tmp/lever_audit/power_cap.json",
+     "data/results/power_cap_a800.json"),
+    ("/root/autodl-tmp/lever_audit/capability_probe.json",
+     "data/results/capability_probe_a800.json"),
 ]
 
 ROOT = Path(__file__).resolve().parents[1]

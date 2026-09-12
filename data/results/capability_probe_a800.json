@@ -1,0 +1,19 @@
+{
+ "虚拟化类型": "docker",
+ "内核": "Linux autodl-container-97ae44a5df-1f61b6da 4.19.90-2107.6.0.0192.8.oe1.bclinux.x86_64 #1 SMP Fri Mar 24 10:04:47 CST 2023 x86_64 x86_64 x86_64 GNU/Linux",
+ "是否容器": "13:cpuset:/docker/3136b287add3e7b122fc64720c83987fc961de4d9804bdf0014f73bc50974d2b\n12:hugetlb:/docker/3136b287add3e7b122fc64720c83987fc961de4d9804bdf0014f73bc50974d2b\n11:freezer:/docker/3136b287add3e7b122fc64720c83987fc961de4d9804bdf0014f73bc50974d2b",
+ "PID 1": "bash\npid:[4026543025]\npid:[4026543025]",
+ "电源状态": "freeze mem disk",
+ "电源状态权限": "-rw-r--r-- 1 root root 4096 Sep 12 19:36 /sys/power/state\nNOT-WRITABLE",
+ "挂起支持": "[s2idle]",
+ "磁盘挂起": "[shutdown] reboot suspend test_resume",
+ "resume 记录": "0:0",
+ "dmesg 可用": "dmesg: read kernel buffer failed: Operation not permitted",
+ "启动耗时线索": "767020.57 79098058.50",
+ "GPU 持久模式": "persistence_mode, power.draw [W], power.limit [W], power.min_limit [W], power.max_limit [W]\nEnabled, 44.48 W, 300.00 W, 150.00 W, 300.00 W",
+ "GPU 可重置性": "compute_mode, mig.mode.current, serial\nDefault, Disabled, 1324122028753",
+ "nvidia-smi 子命令": "UTILIZATION, ECC, TEMPERATURE, POWER, CLOCK,\n                                    POWER_SMOOTHING, POWER_PROFILES\n                                Flags can be combined with comma e.g. ECC,POWER.\n                                for POWER, UTILIZATION and CLOCK display types.\n    -p,   --reset-ecc-errors=   Reset ECC error counts: 0/VOLATILE, 1/AGGREGATE\n    -r    --gpu-reset           Trigger reset of the GPU.\n                                Can be used to reset the GPU HW state in situations\n                                Reset operations are not guaranteed to work in",
+ "主机内存": "total        used        free      shared  buff/cache   available\nMem:            1007         222         712          17          71         761",
+ "块设备": "NAME      SIZE ROTA MODEL\nsda     446.6G    1 SMC3108         \nnvme0n1   1.7T    0 SAMSUNG MZQL21T9HCJR-00B7C              \nnvme2n1   1.7T    0 SAMSUNG MZQL21T9HCJR-00B7C              \nnvme3n1   1.7T    0 SAMSUNG MZQL21T9HCJR-00B7C              \nnvme1n1   1.7T    0 SAMSUNG MZQL21T9HCJR-00B7C",
+ "模型所在盘": "/dev/md127       50G   33G   18G  66% /root/autodl-tmp"
+}

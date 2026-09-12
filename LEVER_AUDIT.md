@@ -133,8 +133,22 @@ prefill 占比（28 → 1259 字符，45× 差异）只带来 12.9% 变化；dec
 
 1. **释放模型不省电**（68.98 → 67.16 W）。模型驻留本身不是成本。
 2. **只要有 CUDA 上下文，SM 时钟就被钉在 1410 MHz**，无法降到 210 MHz 的待机态。
-3. **功率限制接口不可用**（`Min/Max Power Limit` 均为 `N/A`），因此"限制功率"这条
-   通道在这台实例上不存在。
+3. **功率封顶这条通道不可用——但理由需要更正两次。**
+
+   | 版本 | 说法 | 对错 |
+   |---|---|---|
+   | 初版 | `nvidia-smi -q -d POWER` 显示 `Min/Max Power Limit = N/A` → 接口不存在 | **理由错**（该文本解析在本环境失败） |
+   | 第一次更正 | 查询接口能返回 `min 150 W / max 300 W` → 接口存在，是我解析错了 | **结论错** |
+   | **现状（实测）** | 接口**可查询但不可设置**：`nvidia-smi -pl 150` 返回 `Insufficient Permissions` | ✅ |
+
+   所以「限功率不可用」这个**结论**始终是对的，但两次给出的**依据**都不对。
+   正确的依据是**容器权限不足**，不是接口缺失，也不是解析失败。
+   测法与判读见 `remote/measure_power_cap.py`。
+
+   > 这是本仓库第三次遇到同一类错误：**工具的失败被当成了世界的属性**。
+   > 另两例：审计脚本在建立 CUDA 上下文前测空闲、`elasticity.py` 漏 `import sys`
+   > 后静默回退。区别在于这一次的失败是**响亮**的（`Insufficient Permissions`），
+   > 前两次是**静默**的——而响亮的失败反而容易被误读成「本来就不支持」。
 
 所以休眠通道的物理上限是 `(67 − 48.5)/67 ≈ 27.6%`，且**必须销毁 CUDA 上下文**。
 
@@ -316,20 +330,73 @@ $$\text{实际节省} \;=\; \underbrace{\Big(1-\frac{c^*}{\bar c}\Big)}_{\text{�
 要让时间平移拿到 10% 的节省，σ 必须 > 28.5%——**差 77 倍**。差距不在调度算法，
 在 **standby 本体能不能被门控**。
 
-### E.2 使能原语：scale-to-zero 的冷启动代价
+### E.2 使能原语：把 T_cold 分解开，再压下去
 
-σ→1 要求整个实例被释放。代价是冷启动。`remote/measure_coldstart.py` 实测
-（Qwen2.5-7B-Instruct，15 GB 权重，NVMe）：
+σ→1 要求整个实例被释放。代价是冷启动。
 
-| 模式 | 中位 T_cold | 最大 | 额外能量 E_cold |
-|---|---|---|---|
-| warm（权重在 page cache） | 3.81 s | 3.81 s | 68.0 J |
-| **cold（已 drop_caches）** | **7.54 s** | 61.4 s | **87.9 J** |
+> **⚠️ 一次自我更正。** 本仓库此前把 T_cold 记为 **7.54 s**。那个数**低估**了真实冷
+> 启动，因为它是在**已经跑起来的 Python 进程内**计时的——漏掉了「解释器启动 +
+> `import torch` + `import transformers`」。改为在**子进程外计 wall clock** 后，
+> fresh 进程的真实冷启动是 **11.55 s**，比原记大 53%。
 
-> 注：cold 首次运行的 61.4 s 含 `sync` 刷脏页的时间，是测量假象而非模型加载耗时；
-> 中位数 7.54 s 是应引用的值，最大值如实报出。
+`remote/measure_coldstart_variants.py` 给出的阶段分解（中位，λ 无关）：
 
-**盈亏平衡**：一个 ON 窗口内省下的碳必须超过冷启动付出的碳，
+| 阶段 | 秒 | 占比 |
+|---|---|---|
+| 权重加载 | 5.35 | 46.3% |
+| **import transformers** | 2.68 | 23.2% |
+| **import torch** | 1.58 | 13.7% |
+| 首个 token | 0.49 | 4.2% |
+| tokenizer | 0.30 | 2.6% |
+| **CUDA 上下文** | **0.26** | **2.2%** ← 唯一与 GPU 直接相关 |
+| 解释器启动等 | 0.89 | 7.7% |
+| **合计** | **11.55** | |
+
+**与 GPU 直接相关的只有 0.26 s（2.2%）。** 其余 98% 是解释器、Python 导入与存储读取
+——**都不需要持有 GPU**。
+
+> 顺带一个反直觉的负结果：把权重放进 `/dev/shm`（主机 1 TB RAM，容器内 60 GB）
+> **反而更慢**（13.70 s vs 11.55 s），`drop_caches` 也几乎无影响
+> （11.55 vs 11.59 s）。NVMe RAID 已经够快，tmpfs 只是多了开销。
+> 「放进 RAM 就更快」在本机不成立。
+
+### E.3 快唤醒原语：sleeper 形态
+
+既然贵的部分都不需要 GPU，就可以设计一个 σ→1 友好的形态：**常驻的 sleeper 进程**，
+它已 import 完 torch/transformers、把权重以 CPU 张量留在主机内存、**且从不创建 CUDA
+上下文**（GPU 因此可以回到 48.53 W 的物理地板）。唤醒时只需 H2D 拷贝。
+
+`remote/measure_fast_wake.py` 实测三层：
+
+| 层级 | T_wake | E_extra | 平均唤醒功率 | 保留了什么 |
+|---|---|---|---|---|
+| L0 fresh 进程 | 11.55 s | 165.9 J | 14.4 W | 无 |
+| L1 进程内重载 | 8.72 s | 107.3 J | 12.3 W | 解释器 + import |
+| **L2 sleeper** | **2.54 s** | **45.9 J** | 18.1 W | + 权重在主机 RAM；**不持 CUDA 上下文** |
+
+sleeper 相对 fresh：**T 降 4.5×，E 降 3.6×**，而 GPU 仍被完整释放——σ→1 的前提不受损。
+
+### E.4 一个反直觉的转折：唤醒更短 ≠ 每次唤醒更省能量
+
+窗口间隔 `S = max(D, T_cold)`，冷启动摊销为 `E_cold/(λ·S)`。于是：
+
+- **D ≥ T_cold**：`S = D`，摊销 ∝ `E_cold` → 选 E 最小者（**sleeper**）
+- **D < T_cold**：`S = T_cold`，摊销 ∝ `E_cold/T_cold` → 选**平均唤醒功率**最低者
+  （**fresh 或 inproc**，因为导入阶段功耗低）
+
+两条判据方向相反，因此存在切换点 **D ≈ T_cold(fresh) = 11.5 s**。
+
+| D | 0 s | 5 s | 12 s | 60 s | 300 s | 24 h |
+|---|---|---|---|---|---|---|
+| 最优层级 | inproc | inproc | sleeper | sleeper | sleeper | sleeper |
+
+**低于 12 s，唤醒更短反而更耗能**——因为短唤醒把相同的能量压进了更短的时间。
+sleeper 的价值不在于「每次唤醒更省」，而在于**把可行下限从 11.5 s 降到 2.5 s**，
+从而扩大这条通道的适用范围。
+
+### E.5 盈亏平衡
+
+**一个 ON 窗口内省下的碳必须超过冷启动付出的碳：**
 
 ```
 t_on > E_cold · c_w / [ (c̄ − c_w) · P_active ]
@@ -341,7 +408,8 @@ t_on > E_cold · c_w / [ (c̄ − c_w) · P_active ]
 | 81.3 | 0.5 s | 3 657 token | 0.04 tok/s |
 | 60.0 | 0.3 s | 1 816 token | 0.02 tok/s |
 
-**门槛极低**：只要 ON 窗口超过约 1 秒，冷启动就摊得回来。
+**门槛极低**：只要 ON 窗口超过约 1 秒，冷启动就摊得回来。（按 L0 fresh 的
+E_cold = 165.9 J 算则分别为 2.3 / 1.0 / 0.5 s，结论不变。）
 
 ### E.3 结果：σ→1 之后时间平移终于起作用
 
@@ -374,8 +442,10 @@ t_on > E_cold · c_w / [ (c̄ − c_w) · P_active ]
   还包括主机，收益只会更大。
 - **假设请求可进持久化队列。** 批式/离线推理可行；交互式服务不可行
   （用户不会等 7.5 秒冷启动）。**这条通道的适用面就是「有小时级截止期限的批式负载」。**
-- **T_cold 是进程级冷启动**（模型加载），不是实例级（云上重新分配要分钟级）。
-  实例级冷启动未测，会把 T_cold 抬高，从而抬高 S 的下限。
+- **T_cold 是进程级冷启动**（解释器 + 模型加载），不是实例级（云上重新分配还要分钟级）。
+  实例级冷启动**无法从容器内测量**：探测显示 `/sys/power/state` 可写，但那是**共享内核
+  的宿主机电源状态**，写入会挂起宿主机并让本会话永久失联，因此本仓库**不做该操作**。
+  真实 σ→1 落地时需加上实例调度与容器启动的时间。
 - **碳强度轨迹是 30 min 粒度**，因此 D < 30 min 时 c\* 恒等于均值——该区间的
   时间选择效果**无法被本数据分辨**，报告为「不兑现」是数据分辨率的下限而非物理结论。
 - **未做端到端闭环验证**：T_cold / E_cold 是实测的，窗口调度模型由它们导出，
@@ -406,6 +476,10 @@ python scripts/remote_run.py remote/measure_power_states.py  /root/autodl-tmp/le
 python scripts/remote_run.py remote/measure_wake_cost.py     /root/autodl-tmp/lever_audit
 python scripts/remote_run.py remote/measure_consolidation.py /root/autodl-tmp/lever_audit
 python scripts/remote_run.py remote/measure_coldstart.py     /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_coldstart_variants.py /root/autodl-tmp/lever_audit -- --prepare-shm --runs 3
+python scripts/remote_run.py remote/measure_fast_wake.py     /root/autodl-tmp/lever_audit -- --cycles 5
+python scripts/remote_run.py remote/probe_lifecycle.py       /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_power_cap.py     /root/autodl-tmp/lever_audit
 python scripts/fetch_audit.py                      # 取回 data/results/*_a800.json
 
 # 本地分析
@@ -414,6 +488,7 @@ python eval/lever_summary.py                       # A：杠杆裁决
 python eval/flexibility_curve.py                   # C：核心曲线
 python eval/consolidation.py                       # D：多租户空闲共享
 python eval/shiftability.py                        # E：σ 乘法关系
+python eval/wake_tiers.py                          # E：三层唤醒代价与选层规则
 python eval/scale_to_zero.py                       # E：σ→1 的设计与盈亏
 python eval/plot_levers.py                         # 出图 figures/fig{1,2}_*.png
 python -m pytest tests/ -q                         # 含口径与文档数字守卫

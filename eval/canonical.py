@@ -93,6 +93,31 @@ POWER_STATES_W = {
 }
 WAKE = {"t_wake_s": 8.72, "extra_J": 107.3, "total_J": 530.6}
 
+# 唤醒代价的三个层级（见 eval/wake_tiers.py）。
+#
+# ⚠️ 一次自我更正：本仓库此前把 T_cold 记为 7.54 s，那个数**低估**了真实冷启动——
+# 它是在已经跑起来的 Python 进程内计时的，漏掉「解释器启动 + import torch +
+# import transformers」。改为在子进程外计 wall clock 后，fresh 进程是 11.55 s。
+#
+# L0 fresh   —— 全新进程，什么都重来（scale-to-zero 的默认场景）
+# L1 inproc  —— 进程已在，重建上下文 + 载模型（= 上面 WAKE 那一行）
+# L2 sleeper —— 进程常驻、权重在主机 RAM、**不持 CUDA 上下文**
+P_WAKE_VARIANTS = ROOT / "data/results/coldstart_variants_a800.json"
+P_WAKE_FAST = ROOT / "data/results/fast_wake_a800.json"
+
+WAKE_TIERS = {
+    "L0_fresh": {"T_s": 11.55, "E_extra_J": 165.9, "retained": "无"},
+    "L1_inproc": {"T_s": 8.72, "E_extra_J": 107.3, "retained": "解释器 + import"},
+    "L2_sleeper": {"T_s": 2.54, "E_extra_J": 45.9,
+                   "retained": "解释器 + import + 权重在主机 RAM；不持 CUDA 上下文"},
+}
+# 冷启动阶段分解（中位，见 remote/measure_coldstart_variants.py）
+COLDSTART_PHASES_S = {
+    "weight_load": 5.35, "import_transformers": 2.68, "import_torch": 1.58,
+    "first_token": 0.49, "tokenizer": 0.30, "cuda_context": 0.26,
+    "interpreter": 0.89,
+}
+
 # ---------------------------------------------------------------------------
 # 4. 被取代的旧值（保留以备审计；**不得再作为结论引用**）
 # ---------------------------------------------------------------------------

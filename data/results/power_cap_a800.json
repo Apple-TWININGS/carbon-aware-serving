@@ -1,0 +1,10 @@
+{
+ "limit_info": {
+  "current": 300.0,
+  "min": 150.0,
+  "max": 300.0,
+  "default": 300.0
+ },
+ "idle_W": 44.465,
+ "rows": []
+}

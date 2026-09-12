@@ -106,11 +106,106 @@ def test_throughput_penalty_is_the_claimed_value() -> None:
     assert drop == pytest.approx(0.128, abs=0.005)
 
 
+def test_new_wake_artifacts_exist() -> None:
+    for p in (C.P_WAKE_VARIANTS, C.P_WAKE_FAST):
+        assert p.exists(), f"缺少唤醒凭据 {p.relative_to(ROOT)}"
+    for name in ("power_cap_a800.json", "capability_probe_a800.json"):
+        p = ROOT / "data/results" / name
+        assert p.exists(), f"缺少 {name}"
+
+
 def test_artifacts_exist() -> None:
     for p in (C.P_TRACE, C.P_SWEEP, C.P_STATES, C.P_WAKE, C.P_CONS, C.P_CURVE):
         assert p.exists(), f"缺少产物 {p.relative_to(ROOT)}（复现凭据必须入库）"
     cold = ROOT / "data/results/coldstart_a800.json"
     assert cold.exists(), "缺少冷启动凭据（σ→1 通道的全部依据）"
+
+
+def test_wake_tiers_are_ordered_and_consistent() -> None:
+    """三层唤醒的 T 与 E 必须单调：保留得越多，醒来越快越省。"""
+    t = C.WAKE_TIERS
+    assert t["L2_sleeper"]["T_s"] < t["L1_inproc"]["T_s"] < t["L0_fresh"]["T_s"]
+    assert (t["L2_sleeper"]["E_extra_J"] < t["L1_inproc"]["E_extra_J"]
+            < t["L0_fresh"]["E_extra_J"])
+
+
+def test_wake_tiers_match_their_artifacts() -> None:
+    """canonical 里的分层常量必须能从凭据文件重算出来。"""
+    import json
+
+    d = json.loads(C.P_WAKE_VARIANTS.read_text(encoding="utf-8"))
+    rs = sorted(r["wall_s"] for r in d["runs"] if r["variant"] == "nvme_cold")
+    assert rs, "凭据里没有 nvme_cold 行"
+    t_med = rs[len(rs) // 2]
+    assert t_med == pytest.approx(C.WAKE_TIERS["L0_fresh"]["T_s"], abs=0.05), (
+        f"L0 fresh 的 T_cold 应为 {t_med:.2f}s，canonical 写的是 "
+        f"{C.WAKE_TIERS['L0_fresh']['T_s']}"
+    )
+
+    f = json.loads(C.P_WAKE_FAST.read_text(encoding="utf-8"))
+    ws = sorted(c["wake_s"] for c in f["cycles"])
+    assert ws, "fast_wake 凭据里没有周期"
+    assert ws[len(ws) // 2] == pytest.approx(
+        C.WAKE_TIERS["L2_sleeper"]["T_s"], abs=0.05)
+
+
+def test_coldstart_decomposition_sums_to_total() -> None:
+    """阶段分解必须与实测总时间吻合，否则分解是编的。"""
+    total = C.WAKE_TIERS["L0_fresh"]["T_s"]
+    s = sum(C.COLDSTART_PHASES_S.values())
+    assert s == pytest.approx(total, abs=0.15), (
+        f"阶段之和 {s:.2f}s 与总时间 {total:.2f}s 不符"
+    )
+    # 与 GPU 直接相关的部分必须是少数 —— 这是 sleeper 形态成立的全部依据
+    gpu = C.COLDSTART_PHASES_S["cuda_context"]
+    assert gpu / total < 0.05, (
+        f"CUDA 上下文占 {gpu / total:.1%}，若它变大则 sleeper 的立论需要重写"
+    )
+
+
+def test_sleeper_is_not_better_at_every_budget() -> None:
+    """sleeper 只在 D ≥ T_cold(fresh) 时最优；低于它，短唤醒反而更耗能。
+
+    这是本工作一个反直觉的结论，因此必须有测试钉住，避免被后续改动无声抹平。
+    """
+    sys.path.insert(0, str(ROOT))
+    from eval.wake_tiers import best_tier, load_tiers
+
+    tiers = load_tiers()
+    if len(tiers) < 3:
+        pytest.skip("缺少三层唤醒凭据")
+    lam = 4.0
+    # 大预算：sleeper 应胜出
+    big = best_tier(tiers, 300.0, lam)
+    assert big["id"] == "L2_sleeper", f"D=300s 时最优应为 sleeper，实测 {big['id']}"
+    # 零预算：sleeper 不应胜出（短唤醒把能量压进更短时间）
+    zero = best_tier(tiers, 0.0, lam)
+    assert zero["id"] != "L2_sleeper", (
+        "D=0 时 sleeper 不应最优——若它最优，说明 E/T 的反转关系没被捕捉"
+    )
+
+
+def test_power_cap_is_queryable_but_not_settable() -> None:
+    """功率封顶：接口可查询、不可设置。两次更正后的准确结论。
+
+    本仓库曾记「接口不可用」（解析失败），又一度更正为「接口存在」，
+    最终实测是 **Insufficient Permissions**。三者只有最后一个是准确的。
+    """
+    import json
+
+    d = json.loads((ROOT / "data/results/power_cap_a800.json").read_text(encoding="utf-8"))
+    info = d.get("limit_info", {})
+    assert info.get("min") and info.get("max"), "应能查询到 min/max 功率上限"
+    assert info["min"] < info["max"], "最小上限应小于最大上限"
+    # 所有设置尝试都必须失败
+    assert d.get("rows") == [], (
+        "若 rows 非空，说明有设置成功的上限——那本仓库的「不可用」结论需重写"
+    )
+    probe = json.loads(
+        (ROOT / "data/results/capability_probe_a800.json").read_text(encoding="utf-8"))
+    assert "docker" in probe.get("虚拟化类型", "").lower(), (
+        "探测应识别出容器环境——这是「权限不足」结论的依据"
+    )
 
 
 def test_coldstart_is_cheap_enough_to_be_viable() -> None:

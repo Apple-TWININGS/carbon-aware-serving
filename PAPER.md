@@ -58,10 +58,12 @@ basis: the *incremental* energy per token
    of temporal flexibility is a *product*, (1 − c*/c̄) × σ, where σ is the shiftable share
    of energy. Always-on serving has σ < 0.4%, which is why 35% of carbon-signal headroom
    buys 0.1 pp. Raising σ requires gating the *standby* draw — i.e. releasing the instance
-   rather than tuning a scheduler. We measure the enabling primitive (cold start
-   **7.54 s / 87.9 J**) and show that **scale-to-zero cuts carbon by 85.0% with no timing
-   at all, rising to 99.9% at 24 h of flexibility** — where the same temporal signal that
-   was worth 0.1 pp under always-on becomes worth a further 99% reduction.
+   rather than tuning a scheduler. We measure the enabling primitive and find that **only
+   2.2% of an 11.55 s cold start is GPU-related**; a resident sleeper process holding the
+   weights in host RAM wakes in **2.54 s / 45.9 J** while still releasing the GPU. With
+   σ → 1, **scale-to-zero cuts carbon by 85.0% with no timing at all, rising to 99.9% at
+   24 h of flexibility** — where the same temporal signal that was worth 0.1 pp under
+   always-on becomes worth a further 99% reduction.
 
 We close by using our own retracted result as a worked example of the accounting trap, and
 we give the calibration procedure that catches it.
@@ -107,9 +109,10 @@ Our contributions are empirical and methodological:
   K=4 — larger than any of the levers the literature targets.
 - **A shiftability criterion and the design that satisfies it** (§5.6). We show the value
   of temporal flexibility factorises as (1 − c*/c̄) × σ, measure that σ < 0.4% for every
-  always-on configuration, and demonstrate that gating the standby draw (scale-to-zero,
-  at a measured cost of 7.54 s and 87.9 J per wake) lifts the realised saving from 38% to
-  99.9% and *simultaneously* makes the carbon signal matter.
+  always-on configuration, and demonstrate that gating the standby draw lifts the realised
+  saving from 38% to 99.9% and *simultaneously* makes the carbon signal matter. The
+  enabling primitive is characterised down to 2.54 s / 45.9 J per wake, with only 2.2% of
+  the cold start attributable to the GPU.
 - **A retraction with a calibration recipe** (§6), because the failure mode we hit is the
   one the field is structurally exposed to.
 
@@ -287,14 +290,31 @@ cost, moves it by 2.8%.
 
 Three findings constrain the duty-cycle channel. Freeing the model does **not** reduce power
 (68.98 → 67.16 W), so model residency is not the cost. Holding a CUDA context pins the SM
-clock at 1410 MHz and prevents the 210 MHz state. And a power-cap interface is not exposed
-on this instance (`Min/Max Power Limit` = N/A), so capping power is not an available channel
-here.
+clock at 1410 MHz and prevents the 210 MHz state. And power capping is unavailable — the
+limit is *queryable* (min 150 W, max 300 W) but not *settable*: `nvidia-smi -pl` returns
+`Insufficient Permissions`, because the container lacks the capability. The channel is
+therefore closed on this instance, and we report the reason precisely because we first got
+it wrong twice (§5.2.1).
 
 The physical floor is therefore 48.53 W, bounding the duty-cycle channel at
 (67 − 48.5)/67 ≈ 27.6% of the idle baseline. Waking costs **T_wake = 8.72 s** and
 **E_wake = 107.3 J** above the floor; amortized over a 300 s cycle at λ=4 tok/s this is
 0.089 J/token, or 0.7% of that configuration's energy. **Duty cycling is viable.**
+
+#### 5.2.1 A correction to a correction
+
+We report this because it is representative of the paper's method. Our first statement was
+that power capping was unavailable because `nvidia-smi -q -d POWER` reported
+`Min/Max Power Limit = N/A`. That *reason* was wrong — the text parser fails in this
+environment — so we corrected it to "the interface exists (min 150 W, max 300 W), our
+parsing was at fault". That *conclusion* was wrong: attempting the set returns
+`Insufficient Permissions`.
+
+The conclusion ("capping is unavailable here") was right the first time; both stated
+reasons were wrong. The correct reason is container capability, not interface presence and
+not parsing. This is the third instance in this work of **a tool's failure being read as a
+property of the world**; unlike the other two, this failure was loud, and a loud failure is
+easy to misread as "not supported" rather than "not permitted".
 
 ### 5.3 The flexibility–carbon curve
 
@@ -414,18 +434,57 @@ Every achievable always-on configuration has σ < 0.4%. Reaching a 10% saving re
 the standby draw can be gated at all.**
 
 Gating it means releasing the instance rather than idling it, so the enabling primitive is
-the cold start. We measure it (Qwen2.5-7B-Instruct, 15 GB of weights, NVMe):
+the cold start. We measure it in two ways, and the difference mattered.
 
-| Mode | median T_cold | max | extra energy |
-|---|---|---|---|
-| warm (weights in page cache) | 3.81 s | 3.81 s | 68.0 J |
-| **cold (caches dropped)** | **7.54 s** | 61.4 s | **87.9 J** |
+**First correction: our own earlier figure understated the cold start.** We had reported
+T_cold = 7.54 s, timed *inside an already-running Python process*. That excludes interpreter
+start-up and the library imports, which turns out to be most of the cost. Timing the whole
+subprocess instead raises it to **11.55 s** — 53% higher. Decomposed:
 
-(The 61.4 s first-run maximum includes `sync` flushing dirty pages — a measurement artifact,
-not model-load time; we report it rather than hide it.)
+| Phase | s | share |
+|---|---|---|
+| weight load | 5.35 | 46.3% |
+| **import transformers** | 2.68 | 23.2% |
+| **import torch** | 1.58 | 13.7% |
+| first token | 0.49 | 4.2% |
+| tokenizer | 0.30 | 2.6% |
+| **CUDA context** | **0.26** | **2.2%** |
+| interpreter start-up | 0.89 | 7.7% |
+| **total** | **11.55** | |
 
-Breakeven for a single ON window is `t_on > E_cold·c_w / [(c̄ − c_w)·P_active]`, which for a
-window at 81.3 gCO₂/kWh requires only **0.5 s** — 3,657 tokens. The threshold is low.
+**Only 2.2% of the cold start is GPU-related.** The other 98% is the interpreter, Python
+imports and storage reads — none of which requires holding the GPU. (A negative result
+alongside it: staging the weights in `/dev/shm`, with 1 TB of host RAM and 60 GB of tmpfs
+available, is *slower* — 13.70 s — and `drop_caches` changes nothing, 11.55 vs 11.59 s. The
+NVMe array is already fast enough that "put it in RAM" does not help.)
+
+That decomposition points at the design. A resident **sleeper** process that has already
+imported torch and transformers, holds the weights as CPU tensors, and *never creates a
+CUDA context* keeps the GPU at its 48.53 W floor while reducing wake to an H2D transfer.
+Measured:
+
+| Tier | T_wake | E_extra | mean wake power | retained |
+|---|---|---|---|---|
+| L0 fresh process | 11.55 s | 165.9 J | 14.4 W | nothing |
+| L1 in-process reload | 8.72 s | 107.3 J | 12.3 W | interpreter + imports |
+| **L2 sleeper** | **2.54 s** | **45.9 J** | 18.1 W | + weights in host RAM, no CUDA context |
+
+The sleeper reduces wake time 4.5× and wake energy 3.6× **while still releasing the GPU
+entirely**, so the σ→1 precondition is intact.
+
+**A counter-intuitive corollary.** With window spacing S = max(D, T_cold) and wake
+amortization E_cold/(λS), the objective changes form across the boundary: for D ≥ T_cold it
+is proportional to E_cold (favouring the sleeper), but for D < T_cold it is proportional to
+E_cold/T_cold, i.e. to *mean wake power* — which favours the fresh process (14.4 W), because
+a slow cold start spends much of its time in low-power import phases. **The crossover is
+D ≈ T_cold(fresh) ≈ 11.5 s, below which a shorter wake is the *more* energy-intensive
+choice**, since it compresses comparable energy into less time. The sleeper's value is
+therefore not that each wake is cheaper, but that it lowers the *feasibility floor* on D
+from 11.5 s to 2.5 s — widening the range over which the channel exists at all.
+
+**Breakeven.** A single ON window pays for its cold start once
+`t_on > E_cold·c_w / [(c̄ − c_w)·P_active]`, which for a window at 81.3 gCO₂/kWh requires
+only **0.5 s** (3,657 tokens) at the L1 tier, or 1.0 s at L0. The threshold is low.
 
 Evaluating the design at λ = 4 tok/s, with window spacing constrained by
 S ≥ T_cold/(1 − λ/thr) = 7.55 s:
@@ -607,9 +666,16 @@ breakeven in closed form); the engineering is in making the OFF state real.
   we gate is the GPU's. A real scale-to-zero releases the host as well; because host power
   is not in our accounting, the 99.9% figure is a **lower bound** on instance-level savings
   but an unfounded upper bound on any figure that claims to include host energy.
-- **T_cold is a process-level cold start.** It measures context creation plus weight load
-  *inside an already-provisioned instance*. Instance-level provisioning (minutes on public
-  clouds) is not measured and would raise the spacing floor.
+- **T_cold is a process-level cold start.** It measures interpreter start-up, imports, CUDA
+  context creation and weight loading on an already-provisioned machine. Instance-level
+  provisioning (minutes on public clouds) is **not measurable from inside a container**: our
+  probe shows `/sys/power/state` is writable, but it is the *shared kernel's* host power
+  state — writing it would suspend the host and sever the session, so we do not. A real
+  σ→1 deployment must add instance scheduling and container start on top of our figures.
+- **The sleeper tier's host-side cost is unmeasured.** Holding 15 GB of weights in host RAM
+  consumes host power that `nvidia-smi` does not report, so our L2 energy figure is GPU-only
+  and understates the true cost. The GPU-side claim — that the accelerator can sit at its
+  floor between windows — is unaffected.
 - **The carbon trace is 30-minute resolution.** Below D = 30 min, c* is identically the
   mean, so we cannot resolve a timing benefit in that regime. Reporting "no benefit" there
   is a statement about our data's resolution, not about physics.
@@ -637,8 +703,10 @@ baseline across tenants — worth 73.5% at K=4 and requiring no carbon awareness
 Beyond that sits a channel the literature does not have a name for. The realised value of
 temporal flexibility factorises as (1 − c*/c̄) × σ, and every always-on configuration has
 σ < 0.4%. Gating the standby draw — releasing the instance rather than idling it, at a
-measured cost of 7.54 s and 87.9 J per wake — lifts σ toward 1, and then the very carbon
+measured cost of 2.54 s and 45.9 J per wake — lifts σ toward 1, and then the very carbon
 signal that was worth 0.1 pp becomes worth a further 99% reduction, for a total of 99.9%.
+That the enabling primitive is cheap follows from a decomposition worth restating: **only
+2.2% of the cold start involves the GPU at all.**
 **The field's policy is sound; its substrate is not.**
 
 We report our own retracted headline (−0.63% where we claimed +3.08%) as a worked example of
