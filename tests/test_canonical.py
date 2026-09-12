@@ -279,6 +279,75 @@ def test_compression_projection_formula() -> None:
     assert d["projected"]["why_wrong"], "被证否的旧口径必须在产物里说明原因"
 
 
+def test_closed_loop_policies_actually_differ() -> None:
+    """两个策略必须跑出**不同**的结果——否则对照没有判别力。
+
+    这是被真实 bug 教训过的：第一版用「pending<=0 时重置 oldest_sim」近似最老请求年龄，
+    但 worker 执行期间到达的 token 让 pending 永不归零，age 退化成"已过时间"，
+    `age >= deadline` 在截止期后永久为真，碳感知策略被静默降级成碳盲策略——
+    两次运行**逐周期完全相同**。靠"结果一模一样"才发现。
+
+    另一层：固定视界也会让对照退化（愿意等待的策略服务更少 token）。
+    因此还要求两个策略的完成率都足够高。
+    """
+    import json
+
+    a = ROOT / "data/results/cl_duty_a800.json"
+    b = ROOT / "data/results/cl_stz_a800.json"
+    if not (a.exists() and b.exists()):
+        pytest.skip("缺少闭环对照凭据")
+    da = json.loads(a.read_text(encoding="utf-8"))
+    db = json.loads(b.read_text(encoding="utf-8"))
+
+    wa = [round(c["carbon_at_wake"]) for c in da["cycle_detail"]]
+    wb = [round(c["carbon_at_wake"]) for c in db["cycle_detail"]]
+    assert wa != wb, (
+        f"两个策略的唤醒序列完全相同 {wa}——碳感知没有生效，对照无判别力"
+    )
+    # 两者都必须服务掉绝大部分 arrival，否则 gCO2/token 不可比
+    for d in (da, db):
+        done = d["tokens_served"] / d["tokens_target"]
+        assert done > 0.90, (
+            f"{d['policy']} 只服务了 {done:.1%}，低于 90%——"
+            f"固定视界会让愿意等待的策略吃亏，对照不公平"
+        )
+
+
+def test_closed_loop_carbon_aware_does_not_beat_duty_on_carbon() -> None:
+    """如实记录一个不利于预期的结论：碳感知没选到更干净的时段。
+
+    在该 deadline/batch 配置下，`scale_to_zero` 跳过了 c=151 的窗口，
+    却被 6h 截止期逼着在 c=204 唤醒——token 加权的唤醒碳强度反而**更高**。
+    它的 5% 收益来自「服务了更多 token 从而摊薄待机」，不是碳选择。
+
+    本测试钉住这个事实，防止后续改动把它悄悄"修正"成好消息。
+    """
+    import json
+
+    a = ROOT / "data/results/cl_duty_a800.json"
+    b = ROOT / "data/results/cl_stz_a800.json"
+    if not (a.exists() and b.exists()):
+        pytest.skip("缺少闭环对照凭据")
+
+    def wt(path):
+        d = json.loads(path.read_text(encoding="utf-8"))
+        wakes = [c["carbon_at_wake"] for c in d["cycle_detail"]]
+        toks = [c["tokens"] for c in d["cycle_detail"]]
+        return sum(w * t for w, t in zip(wakes, toks)) / sum(toks)
+
+    w_duty, w_stz = wt(a), wt(b)
+    # 若将来改了配置使碳感知真的选到更干净时段，这条断言会失败，
+    # 那时应更新本测试并说明配置差异——而不是删掉它。
+    assert w_stz > w_duty, (
+        f"token 加权唤醒碳强度 duty={w_duty:.1f} stz={w_stz:.1f}："
+        f"若 stz 已低于 duty，说明配置变了，需重新表述该结论"
+    )
+    # 但总账仍应更好（靠 token 数），否则整条通道没意义
+    ga = json.loads(a.read_text(encoding="utf-8"))["projected"]["gco2_per_mtok"]
+    gb = json.loads(b.read_text(encoding="utf-8"))["projected"]["gco2_per_mtok"]
+    assert gb < ga, "scale_to_zero 的 gCO2/1Mtok 应优于 duty"
+
+
 def test_power_cap_is_queryable_but_not_settable() -> None:
     """功率封顶：接口可查询、不可设置。两次更正后的准确结论。
 

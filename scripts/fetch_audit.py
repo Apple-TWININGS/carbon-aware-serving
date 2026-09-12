@@ -32,8 +32,10 @@ FILES = [
      "data/results/capability_probe_a800.json"),
     ("/root/autodl-tmp/lever_audit/context_residual.json",
      "data/results/context_residual_a800.json"),
-    ("/root/autodl-tmp/lever_audit/closed_loop.json",
-     "data/results/closed_loop_a800.json"),
+    ("/root/autodl-tmp/lever_audit/cl_duty.json",
+     "data/results/cl_duty_a800.json"),
+    ("/root/autodl-tmp/lever_audit/cl_stz.json",
+     "data/results/cl_stz_a800.json"),
 ]
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,12 +54,21 @@ def main() -> int:
     for rem, loc in FILES:
         dst = ROOT / loc
         dst.parent.mkdir(parents=True, exist_ok=True)
+        # ⚠️ 必须先传到临时文件、成功后再替换。
+        #
+        # 直接 sftp.get(rem, dst) 在远端文件缺失时会**先把本地文件截成 0 字节**
+        # 再抛 IOError —— 于是取回失败静默毁掉了本地已有的证据。本仓库真的踩过：
+        # data/results/closed_loop_a800.json 被截为 0 字节，只能从 git 恢复。
+        tmp = dst.with_suffix(dst.suffix + ".part")
         try:
-            sftp.get(rem, str(dst))
+            sftp.get(rem, str(tmp))
+            tmp.replace(dst)
             print(f"[get] {rem} -> {loc} ({dst.stat().st_size} B)")
             ok += 1
         except IOError as e:
-            print(f"[miss] {rem}: {e}")
+            print(f"[miss] {rem}: {e}（本地文件保持不变）")
+            if tmp.exists():
+                tmp.unlink()
     sftp.close()
     t.close()
 

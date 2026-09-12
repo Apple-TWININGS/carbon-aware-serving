@@ -57,11 +57,79 @@ def corrected_duty_model(*, lam: float, spacing_s: float, t_cold: float,
             "J_per_token_no_standby": e_on / max(tokens, 1e-9)}
 
 
+def compare_runs(paths: list[Path]) -> int:
+    """同场景下两个策略的闭环对照。"""
+    runs = []
+    for p in paths:
+        if not p.exists():
+            raise SystemExit(f"缺少 {p.relative_to(ROOT)}")
+        d = json.loads(p.read_text(encoding="utf-8"))
+        Cx = d["compression"]
+        H_sim = d["horizon_h"] * 3600.0
+        on_real = sum(c["real_s"] for c in d["cycle_detail"])
+        tokens = d["tokens_served"]
+        e_active = d["measured"]["E_active_J"]
+        c_mean = d["carbon_mean"]
+        floor = C.POWER_STATES_W["floor_W"]
+        e_idle = floor * max(H_sim - on_real, 0.0)
+        g_active = (d["projected"]["gco2"]
+                    - d["projected"]["E_idle_J"] * c_mean / J_PER_KWH)
+        g = g_active + e_idle * c_mean / J_PER_KWH
+        wakes = [c["carbon_at_wake"] for c in d["cycle_detail"]]
+        tok_w = [c["tokens"] for c in d["cycle_detail"]]
+        wt_carbon = (sum(w * t for w, t in zip(wakes, tok_w)) / sum(tok_w)
+                     if sum(tok_w) else float("nan"))
+        runs.append({"name": d["policy"], "d": d, "E": e_active + e_idle,
+                     "J": (e_active + e_idle) / max(tokens, 1),
+                     "g": g / max(tokens, 1) * 1e6, "tokens": tokens,
+                     "wakes": wakes, "wt_carbon": wt_carbon,
+                     "cycles": len(d["cycle_detail"]), "on_real": on_real,
+                     "c_mean": c_mean})
+
+    print("=" * 78)
+    print("闭环策略对照（同场景、同 arrival 总数、跑到队列排空）")
+    print("=" * 78)
+    d0 = runs[0]["d"]
+    print(f"  轨迹偏移 {d0.get('trace_offset_h', 0):.0f}h  "
+          f"λ={d0['lam']:.1f} tok/s  {d0['horizon_h']:.0f} 模拟小时  "
+          f"压缩 {d0['compression']:.0f}×")
+    print(f"  到达总数 {d0['tokens_target']:.0f} token；"
+          f"轨迹均值 {runs[0]['c_mean']:.1f} gCO2/kWh\n")
+    heads = ["策略", "窗口", "服务token", "完成率", "J/token", "gCO2/1Mtok"]
+    print(f"  {heads[0]:<18}{heads[1]:>6}{heads[2]:>11}{heads[3]:>9}"
+          f"{heads[4]:>11}{heads[5]:>13}")
+    print("  " + "-" * 68)
+    for r in runs:
+        print(f"  {r['name']:<18}{r['cycles']:>6}{r['tokens']:>11}"
+              f"{r['tokens'] / d0['tokens_target']:>9.1%}"
+              f"{r['J']:>11.4f}{r['g']:>13.2f}")
+    print()
+    for r in runs:
+        print(f"  {r['name']:<18}唤醒碳强度 {[round(w) for w in r['wakes']]}")
+    print()
+    for r in runs:
+        print(f"  {r['name']:<18}token 加权唤醒碳强度 {r['wt_carbon']:.1f} gCO2/kWh")
+    if len(runs) == 2:
+        a, b = runs
+        print(f"\n  {b['name']} 相对 {a['name']}："
+              f"gCO2/1Mtok {b['g'] / a['g'] - 1:+.1%}，"
+              f"token 数 {b['tokens'] / a['tokens'] - 1:+.1%}")
+        print(f"  token 加权唤醒碳强度：{a['wt_carbon']:.1f} → {b['wt_carbon']:.1f}"
+              f"（{b['wt_carbon'] / a['wt_carbon'] - 1:+.1%}）")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", default=str(ROOT / "data/results/closed_loop_a800.json"))
+    ap.add_argument("--compare", action="store_true",
+                    help="对照 data/results/cl_duty_a800.json 与 cl_stz_a800.json")
     ap.add_argument("--sweep", default=str(ROOT / "data/results/sweep_ext_a800.json"))
     args = ap.parse_args()
+
+    if args.compare:
+        return compare_runs([ROOT / "data/results/cl_duty_a800.json",
+                             ROOT / "data/results/cl_stz_a800.json"])
 
     p = Path(args.run)
     if not p.exists():

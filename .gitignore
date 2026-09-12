@@ -34,6 +34,8 @@ data_cache/
 !data/results/coldstart_a800.json
 !data/results/context_residual_a800.json
 !data/results/closed_loop_a800.json
+!data/results/cl_duty_a800.json
+!data/results/cl_stz_a800.json
 !data/results/coldstart_variants_a800.json
 !data/results/fast_wake_a800.json
 !data/results/power_cap_a800.json

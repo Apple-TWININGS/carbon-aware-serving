@@ -139,6 +139,9 @@ def main() -> int:
     ap.add_argument("--lam", type=float, default=4.0, help="模拟 token 到达率")
     ap.add_argument("--compression", type=float, default=180.0)
     ap.add_argument("--trace", default=TRACE)
+    ap.add_argument("--trace-offset-h", type=float, default=0.0,
+                    help="轨迹起点偏移（模拟小时）。默认 0；挑有判别力的段见 "
+                         "eval/pick_trace_window.py")
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--deadline-h", type=float, default=6.0, help="请求最大等待（模拟小时）")
     ap.add_argument("--carbon-q", type=float, default=0.35,
@@ -147,6 +150,10 @@ def main() -> int:
     args = ap.parse_args()
 
     carbon = load_trace(args.trace)
+    off_pts = int(args.trace_offset_h * 3600.0 / 1800.0)
+    carbon = carbon[off_pts:]
+    if len(carbon) < 2:
+        raise SystemExit("轨迹偏移超出范围")
     c_lo = statistics.quantiles(carbon, n=100)[int(args.carbon_q * 100) - 1]
     c_mean = statistics.fmean(carbon)
     H_sim = args.horizon_h * 3600.0
@@ -165,15 +172,25 @@ def main() -> int:
           f"压缩 {C:.0f}×  → 真实时长 {H_real:.0f}s")
     print(f"  真实到达率 {args.lam * C:.0f} tok/s；总 token "
           f"{args.lam * H_sim:.0f}")
-    print(f"  碳轨迹 mean={c_mean:.1f}  阈值(q={args.carbon_q:.2f})={c_lo:.1f} gCO2/kWh")
+    print(f"  碳轨迹 mean={c_mean:.1f}  阈值(q={args.carbon_q:.2f})={c_lo:.1f} gCO2/kWh"
+          f"  起点偏移 {args.trace_offset_h:.0f}h")
     print(f"  截止期 {args.deadline_h:.0f} 模拟小时；满批 {batch_tokens} token\n",
           flush=True)
 
     sampler = Sampler()
     sampler.start()
     t0 = time.time()
-    pending = 0.0
-    oldest_sim = 0.0
+    # 持久化队列：FIFO 的 (到达模拟时刻, token 数) 分块。
+    #
+    # ⚠️ 第一版只维护一个 pending 标量，并用「pending<=0 时把 oldest_sim 设为当前时刻」
+    # 来近似最老请求的年龄。那是错的：worker 执行期间到达的 token 会让 pending
+    # **永远回不到 0**，于是 oldest_sim 从不重置，age 退化成"已过时间"，
+    # `age >= deadline` 在 6 小时后永久为真 —— 碳感知策略被静默降级成碳盲策略，
+    # 两次运行结果完全相同。这个 bug 正是靠"两个策略结果一模一样"暴露出来的。
+    # 现在用真正的 FIFO：age 取自队列头部那个分块的到达时刻。
+    from collections import deque
+    queue: deque[list[float]] = deque()
+    q_tokens = 0.0
     served = 0
     cycles: list[dict] = []
     timeline: list[dict] = []
@@ -183,16 +200,28 @@ def main() -> int:
     while True:
         t_real = time.time() - t0
         t_sim = t_real * C
-        if t_sim >= H_sim:
+        # 终止条件：既过了视界，**且队列已排空**。
+        #
+        # ⚠️ 只看 t_sim >= H_sim 是错的：愿意等待的碳感知策略会把工作推到视界之外，
+        # 于是它服务的 token 更少、待机摊到更少的 token 上，gCO2/token 反而更差
+        # （实测 663.98 vs 399.20）。那是**对照不公平**，不是策略更差。
+        # 必须让两个策略服务同样多的 arrival 才能比。
+        if t_sim >= H_sim and q_tokens <= 0:
+            break
+        if t_sim >= H_sim * 3.0:          # 兜底，防止 deadline 配置导致永远排不空
+            print(f"  [warn] 视界 3× 仍未排空，剩余 {q_tokens:.0f} token，提前结束")
             break
         dt_sim = t_sim - last_sim
         last_sim = t_sim
-        if pending <= 0:
-            oldest_sim = t_sim
-        pending += args.lam * dt_sim
+        # 到达在视界处停止；之后只是把积压排空。这样两个策略服务同样的 arrival 总数。
+        arrived = args.lam * dt_sim if t_sim <= H_sim else 0.0
+        if arrived > 0:
+            queue.append([t_sim, arrived])
+            q_tokens += arrived
+        pending = q_tokens
         idx = min(int(t_sim / DT_SIM), len(carbon) - 1)
         c_now = carbon[idx]
-        age = t_sim - oldest_sim
+        age = (t_sim - queue[0][0]) if queue else 0.0
 
         if pending > 0 and t_sim - last_log >= H_sim / 40:
             last_log = t_sim
@@ -221,13 +250,22 @@ def main() -> int:
                 print(f"  [warn] worker 未产出: {p.stderr.strip()[-200:]}")
             produced = got * TOKENS_PER_REQ
             served += produced
-            pending = max(0.0, pending - produced)
+            # 从队头消费（FIFO）
+            left = float(produced)
+            while left > 0 and queue:
+                blk = queue[0]
+                take = min(blk[1], left)
+                blk[1] -= take
+                left -= take
+                q_tokens -= take
+                if blk[1] <= 1e-9:
+                    queue.popleft()
             sim_start = (w0 - t0) * C
             sim_end = (w1 - t0) * C
             cyc = {"cycle": len(cycles), "real_s": w1 - w0,
                    "sim_start": sim_start, "sim_end": sim_end,
                    "req": got, "tokens": produced,
-                   "carbon_at_wake": c_now, "pending_before": pending + produced,
+                   "carbon_at_wake": c_now, "pending_before": pending,
                    "age_before": age}
             cycles.append(cyc)
             print(f"  周期 {len(cycles):>2}: t_sim={sim_start / 3600:>5.2f}h  "
@@ -288,6 +326,8 @@ def main() -> int:
     res = {
         "policy": args.policy, "horizon_h": args.horizon_h, "lam": args.lam,
         "compression": C, "real_s": time.time() - t0,
+        "trace_offset_h": args.trace_offset_h,
+        "deadline_h": args.deadline_h, "carbon_q": args.carbon_q,
         "tokens_served": tokens, "tokens_target": args.lam * H_sim,
         "cycles": len(cycles), "cycle_detail": cycles, "timeline": timeline,
         "carbon_mean": c_mean, "carbon_threshold": c_lo,
