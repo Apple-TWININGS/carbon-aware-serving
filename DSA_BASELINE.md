@@ -1,5 +1,34 @@
 # DSA-bridge 真实质量曲线（A800 实测）—— 完整版
 
+---
+
+## ⚠️ 更正：此前的「PPL 崩塌到 141,978」是数值 bug，不是质量塌陷
+
+本仓库的 `README.md`、`RESULTS_PAPER.md`、`PAPER.md`、`MULTIMODAL_CASB.md` 与
+`eval/plot_ppl_frontier.py` 曾把 **Qwen2-7B 上 PPL = 141,978** 报告为一个
+「诚实负结果」，并据此断言：
+
+> ~~「窗口化稀疏 attention 对 LLM 语义建模不够」~~
+
+**该断言已被撤回。** 那个数字来自一个数值 bug：
+
+- `eval/probe_dsa.py:87` 早已报警：
+  `"DSA logits 含 NaN/Inf => 141,978 极可能是数值溢出 bug，不是真实质量崩！"`
+- 修复内容（见文末「已加固」）：`Nk<=window` 走全连接、expand 用 Nq、
+  父层 mask 显式对齐到 `(B,H,Nq,Nk)`、下限钳到 `-65504`、`use_cache=False`、
+  退化分支走 `sdpa_attention_forward`。
+- 修复后 PPL 回到可用区间（下表），**没有出现 1.26 万倍的塌陷**。
+
+**修正后的真实权衡**（本文档主体表格）：不存在「既显著省算力又质量无损」的点 ——
+window 小到能省算力时质量明显下降，window 大到质量无损时覆盖率已≈全连接、不省算力。
+这仍然是负结果，但它是**关于「纯 window 近邻」这一具体稀疏形式**的结论，
+**不是关于稀疏 attention 的普遍结论**。
+
+> 之所以单独写在这里：把一个数值 bug 当成科学发现，会让「稀疏 attention 不可行」
+> 这个结论失去依据，也会误导后续工作绕开一条其实没被证否的路线。
+
+---
+
 ## 关键诊断（图3）
 - Nk（实际文本 token 数）≈ 1999（max_len=2048 文本）。
 - `window=2048`: 全因果=True（window>=Nk 退化 full）。

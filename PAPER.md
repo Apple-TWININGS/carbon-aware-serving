@@ -10,7 +10,9 @@
 
 Large language model (LLM) inference is increasingly deployed across diverse energy environments, yet existing serving systems treat compute precision as static, regardless of fluctuating grid carbon intensity. We present **CASB (Carbon-Aware Semantic Bridging)**, a scheduler that dynamically toggles between *approximate attention* (semantic bridging) and *full-window attention* in response to real-time carbon-intensity signals. We evaluate CASB on a single NVIDIA A800 GPU with **real UK 2024 carbon-intensity traces** (mean 125.1 gCO2/kWh, 17,537 half-hour points) and **real measured Qwen/Qwen2-7B-Instruct power** (full load 182.23 W raw / 178.1 W calibrated; idle 46.36 W).
 
-On real data, Always-Bridge reduces emissions by **34.15%**, FixedPeriod-4 by **17.07%**, an Oracle by **7.46%**, and CASB by **3.08%** relative to Always-Full. We report a real full-quality baseline: PPL (wikitext-103) = **11.28**, and full MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**. We further engineer a sparse-attention bridge (DSA) via a Triton fused kernel, which saves **10.9%** power with only **-12.8%** throughput (perf-per-watt 0.274 vs 0.280) — but we report an honest negative result: windowed sparse attention collapses PPL from 11.28 to **141,978** on Qwen2-7B, showing that windowed sparse attention is insufficient for LLM semantic modeling. This negative result delineates the boundary of sparse-attention bridges and motivates more gentle precision-control mechanisms.
+On real data, Always-Bridge reduces emissions by **34.15%**, FixedPeriod-4 by **17.07%**, an Oracle by **7.46%**, and CASB by **3.08%** relative to Always-Full. *However, Table 1 uses an **estimated** bridge power of 120 W (0.68× full), not the measured value.* Re-running the same real UK trace with our **measured** DSA-Triton power (158.7 W) yields **CASB 1.17%** (0.98% when full is also calibrated at 178.1 W) and **Always-Bridge 12.91%**. We report a real full-quality baseline: PPL (wikitext-103) = **11.28**, and full MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**. We further engineer a sparse-attention bridge (DSA) via a Triton fused kernel, which saves **10.9%** power with **-12.8%** throughput — but converting to energy per token, full is **3.5698 J/token** and DSA-Triton is **3.6483 J/token**, i.e. the bridge consumes **2.2% more energy per token**. The apparent power saving comes from reduced throughput, not from improved efficiency, which caps the achievable carbon saving.
+
+We also report an honest negative result, **corrected**: we previously reported that windowed sparse attention collapses PPL from 11.28 to **141,978** on Qwen2-7B, and concluded that windowed sparse attention is insufficient for LLM semantic modelling. **That number was a numerical bug (NaN/Inf in the logits; see `eval/probe_dsa.py`) and the claim is retracted.** After the fix, the real trade-off curve (max_len = 2048, full PPL = 13.4550) is: window = 256 is the only genuinely sparse operating point and costs **PPL 32.10 (2.385×)**; window ≥ 300 recovers quality but its sparse mask covers approximately everything, so no FLOPs are saved and window = 512 is in fact **9% slower**. There is therefore **no operating point that both saves meaningful compute and preserves quality** — a negative result about **window-neighbour sparsity specifically**, not about sparse attention in general.
 
 ---
 
@@ -27,7 +29,7 @@ We formulate this as a joint optimization problem balancing **semantic coherence
 1. A lightweight threshold-based policy (EMA + dual threshold) yields real carbon savings on real UK carbon intensity: CASB saves **3.08%**, Always-Bridge **34.15%**, FixedPeriod-4 **17.07%**, Oracle **7.46%** (Table 1).
 2. Semantic Bridging, implemented via a registered attention interface (not a full `forward` rewrite), avoids NaN and enables clean mode switching.
 3. The policy is safe for interactive workloads via a hard latency SLO guardrail, activating only for batch/streaming requests.
-4. Sparse-attention bridging saves real power (**10.9%**) with a modest throughput cost (-12.8%), but exhibits a real quality collapse (PPL 141,978), delineating the method's boundary.
+4. Sparse-attention bridging saves real power (**10.9%**) but is **12.8% slower**, so energy per token *increases* by 2.2%; and window-neighbour sparsity has **no operating point that both saves compute and preserves quality** (corrected; see §6.4).
 
 ---
 
@@ -165,34 +167,70 @@ We register a sparse-attention interface into HuggingFace's `ALL_ATTENTION_FUNCT
 
 ### 6.3 Sparse-Attention Bridge: power & throughput
 
-| Config | Power (calib) | Throughput | perf-per-watt |
+| Config | Power (calib) | Throughput | perf-per-watt | **Energy per token** |
+|---|---|---|---|---|
+| full | 178.1 W | 49.9 tok/s | **0.280** | **3.5698 J** |
+| DSA-SDPA | 157.5 W * | 34.8 tok/s | 0.221 | 4.526 J |
+| **DSA-Triton** | **158.7 W** | **43.5 tok/s** | 0.274 | **3.6483 J** |
+
+\* The DSA-SDPA figure of 157.5 W currently has **no supporting raw log** in the repository: all three archived `measurements_dsa/` runs were collected with `load_type: "none"` (idle, ≈50 W). It should be re-measured before being cited.
+
+*DSA-Triton saves 10.9% power but is 12.8% slower, so **energy per token rises by 2.2%**. For a fixed workload the bridge therefore consumes **more** total energy, not less. This — not the scheduler — is what caps CASB's carbon saving.*
+
+### 6.4 Honest Negative Result (corrected)
+
+> **Correction.** This section previously reported a PPL collapse from 11.28 to **141,978** and concluded that "windowed sparse attention is insufficient for LLM semantic modeling". **That number was a numerical bug** — `eval/probe_dsa.py` already flagged the logits as containing NaN/Inf — and the claim is **retracted**. The corrected curve below is from `DSA_BASELINE.md`.
+
+| window | DSA PPL | ratio | genuinely sparse? |
 |---|---|---|---|
-| full | 178.1 W | 49.9 tok/s | **0.280** |
-| DSA-SDPA | 157.5 W | 34.8 tok/s | 0.221 |
-| **DSA-Triton** | **158.7 W** | **43.5 tok/s** | **0.274** |
+| 128 | 14,629 | 1087× | ✗ boundary bug (not a quality finding) |
+| **256** | **32.10** | **2.385×** | **✓ the only sparse point** |
+| 300 | 13.45 | 1.000× | ✗ mask coverage ≈ full — no FLOPs saved |
+| 350–512 | 13.45 | 1.000× | ✗ same (and 9% **slower** at 512) |
+| 2048 | 13.45 | 1.000× | ✗ window ≥ Nk — degenerates to full |
 
-*DSA-Triton saves 10.9% power with -12.8% throughput.*
+Window-neighbour sparsity has **no operating point that both saves meaningful compute and preserves quality**. This bounds **that specific sparsity pattern**, not sparse attention in general; smarter sparsity (H2O-style heavy hitters, routing) is not ruled out by these measurements. Figure: `figures/ppl_frontier.png`.
 
-### 6.4 Honest Negative Result
+### 6.5 Table 1 rests on an estimated bridge power
 
-| Metric | full | DSA-bridge (sparse) |
-|---|---|---|
-| PPL (Qwen2-7B) | 11.28 | **141,978 (collapse)** |
+Table 1 comes from `eval/replay_policy.py`, whose defaults are:
 
-Windowed sparse attention (window 16–128) collapses PPL. Power savings are real (10.9%) but quality collapses — this delineates the boundary of sparse-attention bridges.
+```python
+DEFAULT_POWER = {"full": 182.23, "bridge": 120.0,
+  "note": "...bridge=120W(0.68×full 估算, 待H2O实测)"}
+```
+
+Since the bridge power *has* now been measured (§6.3), the table should use it:
+
+| full | bridge | Always-Bridge | CASB | Oracle |
+|---|---|---|---|---|
+| 182.23 W | **120 W (estimated)** | 34.15% | **3.08%** | 7.46% |
+| 182.23 W | **158.7 W (measured)** | **12.91%** | **1.17%** | 2.82% |
+| 178.1 W (calibrated) | 158.7 W (measured) | **10.89%** | **0.98%** | 2.38% |
+
+Reproduce with `--power-full 178.1 --power-bridge 158.7`. The headline carbon saving is therefore **≈1%, not 3.08%**.
 
 ---
 
 ## 7. Discussion
 
-- **Trustworthy**: real carbon/power/quality, real Table 1, real DSA-bridge power, honest negative result.
-- **Not completed**: genuine bridge quality (needs gentler mechanism); France carbon (credentials); multimodal DiT FID.
+- **Trustworthy**: real carbon traces, real calibrated power (with 100 ms sampling contract and MANIFEST), real full-quality baseline, real DSA-Triton power saving.
+- **Corrected**: Table 1 used an *estimated* bridge power, so the headline saving is ≈1%, not 3.08%. The earlier "PPL 141,978 collapse" was a numerical bug and the associated claim is retracted.
+- **Not completed**: bridge *energy* per token (it is higher, not lower); DSA-SDPA power lacks a raw log; France carbon (credentials); multimodal DiT FID.
+- **Where the carbon saving actually is**: temporal shifting. Using the same real UK trace, a 24 h deferral budget yields an average **≈35%** saving (`eval/deferral_ceiling.py`) without any new kernel.
 
 ---
 
 ## 8. Conclusion
 
-CASB provides a complete framework and real measurement for carbon-aware LLM inference scheduling. Under real UK carbon (mean 125.1) and real A800 power (182.23 W), CASB saves **3.08%**, Always-Bridge **34.15%**, with a real full-quality baseline (PPL 11.28 / MMLU 0.6991–0.7783), a real engineering result (10.9% power, -12.8% throughput), and an honest negative result (sparse attention PPL collapse). Grounded in real, reproducible, honest measurement.
+CASB provides a complete framework and real measurement infrastructure for carbon-aware LLM inference scheduling. After correction, the findings are:
+
+1. **The framework and measurement stack are sound**: real UK carbon (17,537 points), real A800 power (182.23 W raw / 178.1 W calibrated / 46.36 W idle), real quality baselines (PPL 11.28, MMLU 0.699–0.778).
+2. **Reducing precision does not reduce energy here**: the DSA bridge consumes **2.2% more energy per token**; with measured power, CASB saves **0.98–1.17%** carbon, not the previously reported 3.08%.
+3. **Window-neighbour sparsity has no usable operating point** — a negative result about that specific pattern, not about sparse attention in general.
+4. **The carbon saving is in temporal shifting**, where a 24 h deferral budget yields ≈35% — roughly 30× the bridge route, with no new kernel required.
+
+Grounded in real, reproducible, honest measurement — including the retraction of a numerical bug that had been presented as a scientific finding.
 
 ---
 
@@ -224,7 +262,8 @@ bash scripts/run_casb_full.sh
 
 ### A.4 Honest Boundaries
 
-- **Real**: carbon intensity, power, PPL/MMLU, Table 1, DSA-bridge power/throughput, switching frequency.
-- **Estimated**: bridge power (120 W = 0.68 × full).
-- **To verify**: genuine bridge quality (sparse collapse); France carbon (credentials); multimodal DiT FID.
-- Negative result reported honestly, not hidden.
+- **Real**: carbon intensity (17,537 UK points), calibrated power with MANIFEST, PPL/MMLU, DSA-Triton power/throughput, switching frequency.
+- **Estimated (and therefore not a headline result)**: the bridge power used in Table 1 (120 W = 0.68 × full). Replacing it with the measured 158.7 W reduces CASB's carbon saving from 3.08% to ≈1%.
+- **Corrected**: the earlier "PPL collapse to 141,978" was a numerical bug, not a quality finding; the associated claim is retracted (§6.4).
+- **To verify**: DSA-SDPA power (157.5 W has no raw log); bridge energy-per-token under matched load; France carbon (credentials); multimodal DiT FID.
+- Negative results are reported and corrections are recorded, not hidden.
