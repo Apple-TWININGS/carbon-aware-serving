@@ -743,6 +743,42 @@ a CUDA context but not release an instance:
 | duty cycle | 12.8292 | 444.97 | **measured** |
 | scale-to-zero (standby → 0) | 0.0535 | 0.94 | **extrapolated** |
 
+### 7.3 Does carbon-awareness pay for itself?
+
+The loop lets us ask directly: does waiting for clean electricity beat simply serving
+promptly? Sweeping the deadline D on a trace window chosen for discrimination
+(offset 746 h, 6 simulated hours: mean 93.8, high segment 110.8 / low segment 59.8, a 36.3%
+achievable reduction, 67% of the time above the threshold):
+
+| Config | D | windows | J/token | gCO₂/1Mtok | token-weighted wake carbon | vs baseline |
+|---|---|---|---|---|---|---|
+| duty (carbon-blind) | 6 h | 4 | 11.5022 | 387.10 | 125.3 | — |
+| scale-to-zero | 0.5 h | 8 | 12.9532 | **436.26** | **103.1** | **−17.7%** |
+| scale-to-zero | 1 h | 7 | 11.4893 | 387.16 | 109.6 | −12.5% |
+| scale-to-zero | 2 h | 4 | 11.4603 | 386.28 | 124.0 | −1.1% |
+| scale-to-zero | 4 h | 3 | 11.4603 | 386.16 | 124.5 | −0.6% |
+| scale-to-zero | 6 h | 3 | 11.4594 | **386.13** | 124.5 | −0.6% |
+
+**Two results, neither favourable to this paper's own thesis.**
+
+**Carbon selection and the total are anti-correlated.** The shorter the deadline, the
+better the carbon selection (−17.7% at D=0.5 h) — but the worse the total carbon
+(436.26 vs 387.10 gCO₂/1Mtok). A short deadline means frequent small batches: 8 windows
+instead of 4, and the cold-start cost exceeds what the cleaner windows save. **Buying the
+ability to choose costs more energy than the choice is worth.**
+
+**The closed loop's earlier advantage does not replicate.** On the 12-hour window of §7.2,
+scale-to-zero beat the carbon-blind policy by 5.1%; on this window the best case is −0.6%,
+a practical tie. The 5.1% came from serving more tokens — amortising standby over more work
+— not from carbon selection, and it disappears when the window changes. It was a
+configuration artifact, not a property of the policy.
+
+This is the third result in this work that argues against its own premise, after the 0.1 pp
+temporal-shifting finding (§5.5) and the round-2 carbon-intensity regression. The common
+structure is: **the carbon signal acts only on the shiftable fraction, while acquiring the
+freedom to act costs energy** — in wake-ups, in cold-start amortisation — and that cost is
+usually larger.
+
 ---
 
 ## 8. Conclusion
@@ -772,6 +808,15 @@ That the enabling primitive is cheap follows from a decomposition worth restatin
 
 We report our own retracted headline (−0.63% where we claimed +3.08%) as a worked example of
 the accounting trap, together with the four-step calibration that catches it.
+
+A closed-loop deployment — real worker processes spawned and killed against the real trace,
+with real power sampling — validates the duty-cycle model to +4.6%, and then argues against
+the rest of the thesis: **carbon selection and the total are anti-correlated.** The deadline
+that buys the freedom to wait for clean electricity buys it with more wake-ups, and the
+cold-start cost exceeds what the cleaner windows save (§7.3). The loop's own earlier 5.1%
+advantage did not replicate on a second window. Across this work the same structure recurs:
+the carbon signal acts only on the shiftable fraction, while the freedom to act on it costs
+energy — and the cost is usually larger.
 
 ---
 
