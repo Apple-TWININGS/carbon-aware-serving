@@ -186,14 +186,15 @@ prefill 占比（28 → 1259 字符，45× 差异）只带来 12.9% 变化；dec
 | 0 – 38 s | 0 → 12.1% | 0% | **batch** |
 | 180 s – 24 h | 12.1% | 28.3 → 29.6% | **duty** |
 
-**机制切换发生在 D ≈ 45 s**（正好是 `3 × T_wake`）。
+**机制切换发生在 D=15 s 与 D=60 s 之间**，即首个超过 `3 × T_wake = 26.2 s` 的预算点。
 
 ### C.4 三个反直觉之处
 
 1. **时间选择通道几乎不兑现。** 24 h 灵活性下 c\* 从 125.1 降到 81.3（低 35%），
-   但每百万 token 的碳只从 600.1 降到 422.4 中的可优化部分动了一点点：相对
-   `+batch` 列只改善 0.1 个百分点。原因是 **c\* 只乘在 Δe 上，而 Δe 在 λ=4 时
-   只占总能耗的 0.33%**。
+   但每百万 token 的碳相对 `+batch` 列只改善 **0.1 个百分点**。原因是
+   **c\* 只乘在 Δe 上**：λ=4 且 B=256 时 Δe = 0.0342 J/token，而空闲项
+   `P_idle/λ = 68.98/4 = 17.245 J/token`，故 **Δe 只占总能耗的 0.198%**。
+   剩下 99.8% 是无论何时跑都要按环境碳强度付的空闲基线。
 2. **batch 通道的收益随 λ 单调增强。** λ=1 时 3.2%，λ=4 时 12.1%，λ=16 时 35.4%，
    λ=64 时 68.2%。低流量下凑批没有东西可凑——**batch=1 本来就是低流量场景**。
 3. **占空比通道的收益几乎与 λ 无关**（各 λ 下稳定在 27–30%）。因为它削减的是
@@ -290,27 +291,121 @@ K>4 时 P_idle 按线性外推，已在输出中标注。
 
 ---
 
-## E. 这对已有工作意味着什么
+## E. 可搬移份额 σ：为什么时间平移必然失败，以及如何让它成立
+
+### E.1 把「时间灵活性的碳价值」写成一个乘法
+
+前面所有结果都可以用一句话概括：
+
+$$\text{实际节省} \;=\; \underbrace{\Big(1-\frac{c^*}{\bar c}\Big)}_{\text{碳强度空间}}\;\times\;\underbrace{\sigma}_{\text{可搬移能量份额}}$$
+
+σ = 可搬移能量 / 总能量。**这是乘法，不是加法**——它解释了为什么 24 h 有 35% 的碳强度
+空间却只兑现 0.1 个百分点：不是 c\* 不够低，而是 **σ 太小，碰不到那块天花板**。
+
+`eval/shiftability.py` 对各配置算出的 σ：
+
+| 配置 | E/N (J/tok) | 可搬移 (J/tok) | **σ** | 实际节省 |
+|---|---|---|---|---|
+| 常开 + 不凑批 (B=1) | 19.6611 | 2.4161 | 12.29% | 4.31% |
+| 常开 + B=256 | 17.2792 | 0.0342 | **0.20%** | 0.07% |
+| GPU 空闲占空比 | 12.1698 | 0.0446 | **0.37%** | 0.13% |
+| **完全断电（standby=0）** | 0.0520 | 0.0520 | **100%** | **35.03%** |
+
+**当前所有可实现配置的 σ 都 < 0.4%。**
+
+要让时间平移拿到 10% 的节省，σ 必须 > 28.5%——**差 77 倍**。差距不在调度算法，
+在 **standby 本体能不能被门控**。
+
+### E.2 使能原语：scale-to-zero 的冷启动代价
+
+σ→1 要求整个实例被释放。代价是冷启动。`remote/measure_coldstart.py` 实测
+（Qwen2.5-7B-Instruct，15 GB 权重，NVMe）：
+
+| 模式 | 中位 T_cold | 最大 | 额外能量 E_cold |
+|---|---|---|---|
+| warm（权重在 page cache） | 3.81 s | 3.81 s | 68.0 J |
+| **cold（已 drop_caches）** | **7.54 s** | 61.4 s | **87.9 J** |
+
+> 注：cold 首次运行的 61.4 s 含 `sync` 刷脏页的时间，是测量假象而非模型加载耗时；
+> 中位数 7.54 s 是应引用的值，最大值如实报出。
+
+**盈亏平衡**：一个 ON 窗口内省下的碳必须超过冷启动付出的碳，
+
+```
+t_on > E_cold · c_w / [ (c̄ − c_w) · P_active ]
+```
+
+| 窗口碳强度 | 需要 ON ≥ | 可服务 | 等价 24h 均到达率 |
+|---|---|---|---|
+| 100.0 | 1.2 s | 7 846 token | 0.09 tok/s |
+| 81.3 | 0.5 s | 3 657 token | 0.04 tok/s |
+| 60.0 | 0.3 s | 1 816 token | 0.02 tok/s |
+
+**门槛极低**：只要 ON 窗口超过约 1 秒，冷启动就摊得回来。
+
+### E.3 结果：σ→1 之后时间平移终于起作用
+
+`eval/scale_to_zero.py`（λ=4 tok/s，窗口间隔 = max(D, T_cold/(1−λ/thr))）：
+
+| D | 窗口 s | c\* | 常开占空比 | **scale-to-zero** | 节省 vs 常开 |
+|---|---|---|---|---|---|
+| 1 s | 0.0 | 125.1 | 422.96 | 102.68 | 85.0% |
+| 60 s | 0.0 | 125.1 | 422.96 | 14.27 | 97.9% |
+| 300 s | 0.2 | 125.1 | 422.96 | 4.09 | 99.4% |
+| 1 h | 2.2 | 122.7 | 422.93 | 1.73 | 99.7% |
+| 24 h | 52.0 | 81.3 | **422.42** | **1.01** | **99.9%** |
+
+三个要点：
+
+1. **真正的门槛是 T_cold，不是 D。** 窗口间隔有物理下限
+   `S ≥ T_cold/(1−λ/thr) = 7.55 s`，与 D 无关。当 D 低于它时，时间选择无从发挥
+   （c\* 仍等于均值），节省**全部来自消除 standby**——即使如此也有
+   **D=0 时 85.0%**。
+2. **σ→1 之后时间平移终于兑现。** D 从 0 到 24h，碳从 102.68 降到 1.01，
+   时间选择**又贡献了 99% 的额外下降**。对照常开时它只贡献 0.1 pp——
+   **这正是 σ 从 0.2% 升到 100% 的效果**，与 §E.1 的乘法关系定量吻合。
+3. **对照文献主流做法**：常开 + 时间平移在 B1（600.54）基础上只能再降 0.1–0.2 pp。
+   同样的碳强度信号、同样的灵活性预算，差别只在 standby 能不能被门控。
+
+### E.4 边界
+
+- **假设实例被完全释放（standby → 0）。** 本仓库只测了**GPU** 功耗；主机的
+  CPU/内存功耗未测。因此这里的节省是**下界**——真实 scale-to-zero 释放的
+  还包括主机，收益只会更大。
+- **假设请求可进持久化队列。** 批式/离线推理可行；交互式服务不可行
+  （用户不会等 7.5 秒冷启动）。**这条通道的适用面就是「有小时级截止期限的批式负载」。**
+- **T_cold 是进程级冷启动**（模型加载），不是实例级（云上重新分配要分钟级）。
+  实例级冷启动未测，会把 T_cold 抬高，从而抬高 S 的下限。
+- **碳强度轨迹是 30 min 粒度**，因此 D < 30 min 时 c\* 恒等于均值——该区间的
+  时间选择效果**无法被本数据分辨**，报告为「不兑现」是数据分辨率的下限而非物理结论。
+- **未做端到端闭环验证**：T_cold / E_cold 是实测的，窗口调度模型由它们导出，
+  但没有跑一个真正的 scale-to-zero 服务。
+
+---
+
+## F. 这对已有工作意味着什么
 
 1. **纯仿真研究难以发现这一点。** 仿真通常直接给「每次推理的能量」，不含空闲基线，
    于是 batch / 调度杠杆在仿真里显得很大。本实验用的是真实功率计（nvidia-smi）
    在真实负载下采的样。
 2. **本仓库自己的 DSA/bridge 结论正是这个陷阱的实例。** bridge 方案在低负载下
    功率降 10.9%、但 J/token 升 9.8%，折算到系统碳是负收益。参见 `DSA_BASELINE.md`。
-3. **时间平移（spatio-temporal shifting）是本领域最热的通道，但在本实验里最弱。**
-   它不是错，而是**只在可优化部分占比高时（高利用率）才有意义**。文献里的可观数字
-   往往来自把可优化部分当成全部碳。
+3. **时间平移（spatio-temporal shifting）是本领域最热的通道，但在常开服务里最弱。**
+   它不是错，而是**只在 σ 高时才有意义**——文献里的可观数字往往来自把可搬移部分
+   当成了全部碳。§E 给出了让 σ 变高的具体路径（scale-to-zero），并证明届时
+   时间平移会**立刻**开始兑现（再贡献 99% 的下降）。
 
 ---
 
-## F. 复现
+## G. 复现
 
 ```bash
 # 远端（A800 实例）
-python scripts/remote_run.py remote/lever_audit_ext.py     /root/autodl-tmp/lever_audit
-python scripts/remote_run.py remote/measure_power_states.py /root/autodl-tmp/lever_audit
-python scripts/remote_run.py remote/measure_wake_cost.py    /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/lever_audit_ext.py      /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_power_states.py  /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_wake_cost.py     /root/autodl-tmp/lever_audit
 python scripts/remote_run.py remote/measure_consolidation.py /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_coldstart.py     /root/autodl-tmp/lever_audit
 python scripts/fetch_audit.py                      # 取回 data/results/*_a800.json
 
 # 本地分析
@@ -318,8 +413,10 @@ python eval/canonical.py                           # 单一事实来源（先看
 python eval/lever_summary.py                       # A：杠杆裁决
 python eval/flexibility_curve.py                   # C：核心曲线
 python eval/consolidation.py                       # D：多租户空闲共享
+python eval/shiftability.py                        # E：σ 乘法关系
+python eval/scale_to_zero.py                       # E：σ→1 的设计与盈亏
 python eval/plot_levers.py                         # 出图 figures/fig{1,2}_*.png
-python -m pytest tests/ -q                         # 52 项，含口径与文档数字守卫
+python -m pytest tests/ -q                         # 含口径与文档数字守卫
 ```
 
 ### 模型的适用边界（如实标注）

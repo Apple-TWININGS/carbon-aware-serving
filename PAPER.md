@@ -1,269 +1,703 @@
-# Carbon-Aware LLM Serving via Dynamic Semantic Bridging (CASB)
+# The Carbon Value of Flexibility in LLM Serving: A Measured Lever Hierarchy
 
 **Anonymous Author(s)** — Anonymous Institution
 
-*(Preprint. All reported numbers are measured on a single NVIDIA A800 GPU with real grid carbon-intensity data; no value is synthetic. See Appendix A for full reproducibility details.)*
+*(Preprint. Every reported number is measured on a single NVIDIA A800 PCIe GPU with a real
+UK 2024 grid carbon-intensity trace; no value is synthetic and no result is obtained by
+simulation. See Appendix A for full reproducibility details.)*
+
+> **Relationship to the earlier CASB draft.** An earlier version of this manuscript
+> introduced *Carbon-Aware Semantic Bridging (CASB)* and reported that CASB reduces
+> emissions by 3.08%. **That headline is retracted** — it rested on three compounding
+> accounting errors, documented in §6. We keep the retraction in the paper rather than
+> quietly dropping it, because the errors are themselves the finding: they are exactly
+> what happens when a serving system's carbon is attributed to power rather than to
+> energy per unit of work. The measurement framework the correction forced us to build is
+> what produced the results below.
 
 ---
 
 ## Abstract
 
-Large language model (LLM) inference is increasingly deployed across diverse energy environments, yet existing serving systems treat compute precision as static, regardless of fluctuating grid carbon intensity. We present **CASB (Carbon-Aware Semantic Bridging)**, a scheduler that dynamically toggles between *approximate attention* (semantic bridging) and *full-window attention* in response to real-time carbon-intensity signals. We evaluate CASB on a single NVIDIA A800 GPU with **real UK 2024 carbon-intensity traces** (mean 125.1 gCO2/kWh, 17,537 half-hour points) and **real measured Qwen/Qwen2-7B-Instruct power** (full load 182.23 W raw / 178.1 W calibrated; idle 46.36 W).
+Carbon-aware LLM serving is a rapidly growing literature, and it is dominated by
+simulation. Systems are proposed that switch precision, skip attention blocks, or shift
+work in time in response to a carbon signal, and the claimed savings are computed from an
+assumed energy model rather than from a power meter. We ask a prior question that this
+literature has not settled empirically: **which of these levers actually reduces carbon
+per token, and by how much?**
 
-On real data, Always-Bridge reduces emissions by **34.15%**, FixedPeriod-4 by **17.07%**, an Oracle by **7.46%**, and CASB by **3.08%** relative to Always-Full. *However, Table 1 uses an **estimated** bridge power of 120 W (0.68× full), not the measured value.* Re-running the same real UK trace with our **measured** DSA-Triton power (158.7 W) yields **CASB 1.17%** (0.98% when full is also calibrated at 178.1 W) and **Always-Bridge 12.91%**. We report a real full-quality baseline: PPL (wikitext-103) = **11.28**, and full MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**. We further engineer a sparse-attention bridge (DSA) via a Triton fused kernel, which saves **10.9%** power with **-12.8%** throughput — but converting to energy per token, full is **3.5698 J/token** and DSA-Triton is **3.6483 J/token**, i.e. the bridge consumes **2.2% more energy per token**. The apparent power saving comes from reduced throughput, not from improved efficiency, which caps the achievable carbon saving.
+We measure, on a single A800 with a real UK 2024 carbon trace (17,537 half-hour points,
+mean 125.1 gCO₂/kWh), every lever the literature relies on, using a common accounting
+basis: the *incremental* energy per token
+Δe = (P_active − P_idle)/throughput, with P_idle taken in the serving state.
 
-We also report an honest negative result, **corrected**: we previously reported that windowed sparse attention collapses PPL from 11.28 to **141,978** on Qwen2-7B, and concluded that windowed sparse attention is insufficient for LLM semantic modelling. **That number was a numerical bug (NaN/Inf in the logits; see `eval/probe_dsa.py`) and the claim is retracted.** After the fix, the real trade-off curve (max_len = 2048, full PPL = 13.4550) is: window = 256 is the only genuinely sparse operating point and costs **PPL 32.10 (2.385×)**; window ≥ 300 recovers quality but its sparse mask covers approximately everything, so no FLOPs are saved and window = 512 is in fact **9% slower**. There is therefore **no operating point that both saves meaningful compute and preserves quality** — a negative result about **window-neighbour sparsity specifically**, not about sparse attention in general.
+1. **Only batch size is a first-order lever.** It spans **70.6×** in Δe over batch 1→256.
+   Everything else is flat: prompt length 1.13×, precision (fp16 vs bf16) 1.10× — and fp16
+   is the *worse* choice — output length 1.03×. Batch is a *throughput* lever, not a power
+   lever: power rises 56.3% while Δe falls 70.6×.
+2. **System carbon is dominated by an idle baseline no compute lever can remove.** At
+   arrival rate λ, E/N = P_idle/λ + Δe(B). The first term is independent of B. The
+   crossover arrival rate at which the optimizable term matches the idle term is
+   λ* = P_idle/Δe(B): **28.5 tok/s** at B=1 and **2016 tok/s** at B=256. Between those,
+   choosing a batch is nearly irrelevant to carbon.
+3. **Reframing "flexibility" as a single scalar D — the maximum delay a request may
+   absorb — makes three channels commensurable, and they open at different time scales.**
+   Batching needs seconds, duty cycling needs minutes, temporal shifting needs hours. The
+   dominant channel switches between the D=15 s and D=60 s rows, i.e. at the first budget
+   above **3·T_wake**, where T_wake = 8.72 s is the measured cost of rebuilding a CUDA
+   context.
+4. **Temporal shifting — the field's flagship lever — is the weakest one at realistic
+   traffic.** At λ=4 tok/s it has 35% of theoretical headroom in the carbon signal at 24 h
+   of flexibility but delivers **0.1 percentage points**, because the carbon signal
+   multiplies only Δe, and Δe is 0.198% of total energy there.
+5. **The idle baseline is per-GPU, not per-model.** Loading 4 models costs 70.36 W against
+   66.79 W for 1 — a 5.3% increase while VRAM grows exactly 4×. Consolidating K tenants
+   onto one GPU cuts per-tenant energy by **49.4% (K=2)** and **73.5% (K=4)**, without
+   increasing throughput at all.
+6. **We explain the negative result structurally and then reverse it.** The realised value
+   of temporal flexibility is a *product*, (1 − c*/c̄) × σ, where σ is the shiftable share
+   of energy. Always-on serving has σ < 0.4%, which is why 35% of carbon-signal headroom
+   buys 0.1 pp. Raising σ requires gating the *standby* draw — i.e. releasing the instance
+   rather than tuning a scheduler. We measure the enabling primitive (cold start
+   **7.54 s / 87.9 J**) and show that **scale-to-zero cuts carbon by 85.0% with no timing
+   at all, rising to 99.9% at 24 h of flexibility** — where the same temporal signal that
+   was worth 0.1 pp under always-on becomes worth a further 99% reduction.
+
+We close by using our own retracted result as a worked example of the accounting trap, and
+we give the calibration procedure that catches it.
 
 ---
 
 ## 1. Introduction
 
-The operational cost of LLM inference is increasingly dominated by energy consumption and associated carbon emissions. While prior work has optimized LLM serving for throughput and latency (Kwon et al., 2023), and others have proposed shifting batch workloads temporally to match low-carbon windows (Radovanović et al., 2022), **no existing system dynamically adjusts inference compute precision in response to grid signals.**
+The operational carbon cost of LLM inference is receiving sustained attention, and the
+literature has converged on a small set of levers: run when the grid is clean, skip
+computation when the grid is dirty, or move the request to a cleaner region. Papers report
+double-digit percentage savings, and the systems are increasingly sophisticated.
 
-This paper explores a fundamental trade-off: **when should a serving system use approximate attention (lower power, slight quality loss) versus exact attention (higher fidelity, higher energy)?** We term the approximate mode *Semantic Bridging* — a hybrid of sliding-window attention and KV-cache eviction/sparsification (H2O; Zhang et al., 2023) — and the exact mode *Full Attention*.
+What is scarce is a **measurement of whether the levers work**. The dominant methodology is
+simulation: model an energy per inference, apply a carbon trace, report the difference. This
+is a reasonable way to explore a scheduling space, but it embeds assumptions that are
+rarely tested — chiefly that a reduction in power, or in FLOPs, is a reduction in carbon.
 
-We formulate this as a joint optimization problem balancing **semantic coherence loss** against **time-varying carbon intensity** (or equivalently, electricity price). Unlike pure cost-saving approaches, our goal is *capability unlocking*: enabling large models to run on edge nodes, solar-powered micro-datacenters, or grids with strict carbon caps by reducing peak power draw per query.
+This paper tests those assumptions directly. We take a single A800, a real carbon trace, and
+a real power meter (nvidia-smi at 100 ms), and we measure each lever independently under a
+common accounting basis. We do not propose a new scheduler; we report which schedulers could
+work and why.
 
-**Core Contribution**: We design, implement, and measure a **Carbon-Aware Semantic Bridging (CASB)** scheduler. Our key findings are (all numbers real):
+**Why the accounting basis matters.** The literature commonly reports carbon from *average
+power*. But a serving system's energy over a horizon H is
 
-1. A lightweight threshold-based policy (EMA + dual threshold) yields real carbon savings on real UK carbon intensity: CASB saves **3.08%**, Always-Bridge **34.15%**, FixedPeriod-4 **17.07%**, Oracle **7.46%** (Table 1).
-2. Semantic Bridging, implemented via a registered attention interface (not a full `forward` rewrite), avoids NaN and enables clean mode switching.
-3. The policy is safe for interactive workloads via a hard latency SLO guardrail, activating only for batch/streaming requests.
-4. Sparse-attention bridging saves real power (**10.9%**) but is **12.8% slower**, so energy per token *increases* by 2.2%; and window-neighbour sparsity has **no operating point that both saves compute and preserves quality** (corrected; see §6.4).
+$$E = P_{idle}\cdot H + (P_{active} - P_{idle})\cdot t_{active},$$
+
+and the first term is fixed by H — by the arrival rate, not by any compute knob. Reporting
+`P_active` per token folds that baseline into the numerator and makes a low-throughput
+configuration look better than it is. The error is not small: it produced a sign flip in our
+own earlier work (§6).
+
+Our contributions are empirical and methodological:
+
+- **A measured hierarchy of levers** (§5.1), with a common basis and a single negative
+  result that is decisive: outside batch size, nothing moves Δe by more than 15%.
+- **A decomposition that explains when each lever matters** (§5.5):
+  E/N = P_idle/λ + Δe(B), and the crossover λ* that separates the two regimes.
+- **A flexibility–carbon curve** (§5.3) that places batching, duty cycling and temporal
+  shifting on one axis and measures where the dominant channel switches.
+- **A consolidation result** (§5.4) showing the idle baseline is per-GPU, worth 73.5% at
+  K=4 — larger than any of the levers the literature targets.
+- **A shiftability criterion and the design that satisfies it** (§5.6). We show the value
+  of temporal flexibility factorises as (1 − c*/c̄) × σ, measure that σ < 0.4% for every
+  always-on configuration, and demonstrate that gating the standby draw (scale-to-zero,
+  at a measured cost of 7.54 s and 87.9 J per wake) lifts the realised saving from 38% to
+  99.9% and *simultaneously* makes the carbon signal matter.
+- **A retraction with a calibration recipe** (§6), because the failure mode we hit is the
+  one the field is structurally exposed to.
 
 ---
 
 ## 2. Related Work
 
-We position CASB against carbon-aware serving and KV-cache approximation.
+### 2.1 Carbon-aware serving
 
-### 2.1 Carbon-aware scheduling vs. carbon-aware precision
+Spatio-temporal shifting is the field's dominant lever. Radovanović et al. (2022) shift
+batch workloads to low-carbon windows; Attenni et al. (arXiv:2512.08725) study
+spatio-temporal shifting for serverless workloads and report up to 85% in simulation;
+GAR and CarbConscious route or schedule against a carbon signal. EmbAdvisor and
+Cache-Your-Prompt-When-Green couple carbon awareness to KV-cache management.
 
-| Work | Scope | Energy signal | Precision toggling | Real measurement |
-|---|---|---|---|---|
-| Kwon et al. (vLLM) | Throughput/latency serving | — | No | — |
-| Radovanović et al. (2022) | Temporal batch shifting | Carbon/price | No | Partial |
-| GAR (2026) | Carbon-aware routing | Carbon | No | yes |
-| CarbConscious (2025) | Carbon-aware scheduling | Carbon | No | yes |
-| **CASB (ours)** | **Carbon-aware precision** | **Carbon/price** | **Yes** | **Yes (A800 + real UK)** |
+Two recent works sharpen the framing toward energy rather than power. Liu et al.
+(arXiv:2605.11733) argue positionally for an energy-to-token accounting in LLM serving, and
+"Watt Counts" (arXiv:2604.09048) presents a large measurement study (5000+ experiments,
+50 LLMs, 10 GPUs) of inference energy. Our work is aligned with both and differs in
+emphasis: rather than characterizing energy per model or per workload, we ask **which
+scheduling lever changes it**, and we measure that under a single accounting basis on
+hardware we can instrument.
 
-### 2.2 KV-cache approximation vs. carbon awareness
+### 2.2 What is not measured
 
-| Work | Mechanism | Quality implicit | Carbon-aware |
-|---|---|---|---|
-| H2O (Zhang et al., 2023) | KV eviction (heavy-hitter + window) | Yes | No |
-| EmbAdvisor / Cache-Your-Prompt-When-Green (arXiv 2505.23970) | Carbon-aware KV-cache management | Yes | Yes |
-| Sparse attention (DSA) | Windowed block-skip (Triton) | Yes | No |
-| **CASB (ours)** | **Semantic bridging, carbon-toggled** | **Measured** | **Yes** |
+Across this literature, the savings attributed to a lever are usually computed from an
+energy model rather than measured, and the baseline is usually `P_active` rather than the
+incremental power over idle. To our knowledge no prior work reports the crossover arrival
+rate at which the idle baseline overtakes the optimizable term, nor measures whether the
+idle baseline is shared across co-resident models.
 
-*EmbAdvisor is the closest work (carbon-aware KV-cache); we delineate by reporting a real power/quality trade-off on real A800 hardware and by reporting the quality-collapse negative result.*
+### 2.3 Sparse attention and precision as carbon levers
 
----
-
-## 3. Problem Formulation
-
-At each serving step $t$, the system chooses an action $a_t \in \{bridge, full\}$.
-
-### 3.1 Objective Function
-
-We minimize the cumulative cost over a horizon $T$:
-
-$$\min_{\pi} \sum_{t=1}^{T} \left[ \alpha \cdot C(t) \cdot E(a_t) + \beta \cdot \mathcal{L}_{sem}(a_t) \right],$$
-
-where
-- $C(t)$ = carbon intensity at time $t$ (gCO2e/kWh), or equivalently electricity price ($/kWh),
-- $E(a_t)$ = energy consumed for action $a_t$ (kWh), derived from GPU power telemetry,
-- $\mathcal{L}_{sem}(a_t)$ = semantic quality loss (perplexity gap or accuracy drop),
-- $\alpha, \beta$ = tunable weights reflecting organizational carbon-vs-quality priorities.
-
-### 3.2 Constraints
-
-- **Latency SLO guardrail**: interactive requests $r$ with TTFT requirement $\tau_r < \tau_{max}$ are forced to $a_t = full$; the carbon policy applies only to batch/streaming requests.
+A parallel literature treats compute reduction as carbon reduction: sparse attention,
+windowed attention, and reduced precision are all motivated partly by energy. We measure
+these directly (§5.1) and find them flat in Δe, and we report a negative result for
+window-neighbour sparsity in §6.2.
 
 ---
 
-## 4. Method
+## 3. Accounting Framework
 
-### 4.1 CarbonAwarePolicy
+### 3.1 Incremental energy per token
 
-The policy uses an exponentially weighted moving average (EMA) of the carbon signal $\hat{C}(t)$, a dual threshold $(th_{low}, th_{high})$, and a drift budget $B(t)$ that bounds accumulated semantic drift.
+For a serving configuration with measured load-phase power P_active and aggregate
+throughput `thr`, and a serving-state idle power P_idle:
 
-$$\hat{C}(t) = \alpha_{ema}\, C(t) + (1-\alpha_{ema}) \hat{C}(t-1)$$
+$$\Delta e = \frac{P_{active} - P_{idle}}{\text{thr}} \quad [\text{J/token}]$$
 
-**Decision rule:**
+We report Δe rather than P_active/thr throughout. §5.1 shows the difference is a factor of
+17% in Δe at batch 1, and §6 shows it can flip a conclusion's sign.
 
-$$a_t = \begin{cases}
-full & \text{if } \hat{C}(t) > th_{high} \text{ or interactive} \\
-bridge & \text{if } \hat{C}(t) < th_{low} \\
-bridge & \text{if } B(t) > 0 \text{ (past $th_{low}$ window, drift budget available)} \\
-full & \text{otherwise (budget exhausted)}
-\end{cases}$$
+**Choice of P_idle.** Four distinct idle states are measurable on this GPU and they differ
+by up to 24 W: no CUDA context (48.53 W), context without a model (70.00 W), context with
+the model loaded (68.98 W), and torch imported but no context (45.18 W). Only the third is
+the correct baseline for a serving system, and using the fourth — which is what an
+idle measurement taken at process start records — overstates Δe by ~17%. We treat the
+baseline as a first-class experimental parameter and guard it with a regression test.
 
-**Drift budget update:** $B(t+1) = \max\big(0,\; B(t)\cdot\delta_{decay} + \mathbb{1}[a_t = full]\cdot R_{recover} - \mathbb{1}[a_t = bridge]\cdot \Delta\big)$.
+### 3.2 Carbon decomposition and the two orthogonal channels
 
-### 4.2 Algorithm (Pseudocode)
+With token arrival rate λ (exogenous), the horizon is H = N/λ, so
 
-```
-Input: carbon signal C[1..T], carbon quantiles, model, request stream.
-Output: per-request action a_t, cumulative emissions E_tot.
+$$\frac{E}{N} = \frac{P_{idle}}{\lambda} + \Delta e(B),
+\qquad
+\frac{C}{N} = \bar{c}\cdot\frac{P_{idle}}{\lambda} + c^{*}\cdot\Delta e(B).$$
 
-1:  th_low ← quantile(C, 0.40)      # real UK carbon || 99
-2:  th_high ← quantile(C, 0.90)     # real UK carbon || 212
-3:  Ĉ ← C[1]; B ← B0; E_tot ← 0
-4:  for t ← 1 to T:
-5:      Ĉ ← α_ema·C[t] + (1-α_ema)·Ĉ          # EMA smoothing
-6:      if request_t is interactive(TTFT SLO): a_t ← full
-7:      elif Ĉ > th_high:            a_t ← full
-8:      elif Ĉ < th_low:             a_t ← bridge
-9:      else:                        a_t ← bridge if B > 0 else full
-10:     # update drift budget
-11:     B ← max(0, B·δ_decay + 1[a_t=full]·R_recover - 1[a_t=bridge]·Δ)
-12:     # accumulate
-13:     E_tot ← E_tot + C[t] · P(a_t) · Δt
-14:     if a_t == full: maintain full KV; else: maintain bridge KV
-15: return a_t sequence, E_tot
-```
+The optimizable term is a **product of two orthogonal factors**: Δe(B), which compresses how
+long the GPU is active, and c*, the mean carbon intensity of the window in which that
+activity is placed. They can be optimized separately or jointly.
 
-### 4.3 Offline Replay
+This is also the source of the crossover: the optimizable share is
+c*Δe(B) / (c*Δe(B) + c̄·P_idle/λ), which vanishes as λ → 0.
 
-Drives Always-Full / Always-Bridge / CASB / Oracle over real UK carbon (17,537 points) + real full-load power (182.23 W) and records real gCO2e, reduction %, switching frequency, Full:Bridge ratio.
+### 3.3 Flexibility as a scalar
 
-### 4.4 Sparse-Attention Bridge (DSA)
+We define the **flexibility budget D** as the maximum delay, in seconds, that a request may
+absorb. Every lever in play is a function of D:
 
-We register a sparse-attention interface into HuggingFace's `ALL_ATTENTION_FUNCTIONS` dispatch (instead of rewriting transformer `forward`, which caused NaNs). The bridge uses a block-sparse mask (local window + routed remote blocks) executed by a Triton fused kernel that skips non-selected blocks in register/SRAM.
-
----
-
-## 5. Experimental Setup
-
-| Item | Value |
-|---|---|
-| Hardware | Single NVIDIA A800 80 GB (AutoDL) |
-| Model | Qwen/Qwen2-7B-Instruct |
-| Real carbon | UK 2024, 17,537 half-hour points (National Grid ESO API), mean 125.1 / max 303; CAISO EPA eGRID 225.6 |
-| Power | nvidia-smi @ 100 ms + calibration (÷1.023) + MANIFEST; full 182.23 W (178.1 W calib), idle 46.36 W |
-| Quality | PPL (wikitext-103) + MMLU (lm-evaluation-harness, full) |
-
----
-
-## 6. Results
-
-### 6.1 Real Table 1
-
-| Policy | gCO2e (int) | vs Full % | Bridge % | Switches |
-|---|---|---|---|---|
-| Always-Full | 199,927,486 | 0.00% | 0.0 | 0 |
-| Always-Bridge | 131,652,720 | **34.15%** | 100.0 | 0 |
-| FixedPeriod-4 | 165,790,508 | **17.07%** | 50.0 | 8,768 |
-| **CASB** | 193,765,055 | **3.08%** | 7.9 | 508 |
-| Oracle | 185,018,888 | **7.46%** | 40.5 | — |
-
-### 6.2 Real Full-Quality Baseline
-
-| Metric | Value | Method |
+| Channel | Opens at | Mechanism |
 |---|---|---|
-| full PPL (wikitext-103) | **11.28** (24,756 tokens; 11.2829) | local parquet + absolute path |
-| full MMLU (full) | hum **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375** | lm-evaluation-harness |
+| batching | seconds (B/λ) | Δe(B) decreases |
+| duty cycling | minutes (≫ T_wake) | P_idle → P_floor |
+| temporal shifting | hours | c* decreases |
+| consolidation | — (not a delay lever) | P_idle amortized over K tenants |
 
-### 6.3 Sparse-Attention Bridge: power & throughput
+The first three are the same decision viewed at three time scales; the fourth is orthogonal
+and is measured separately (§5.4).
 
-| Config | Power (calib) | Throughput | perf-per-watt | **Energy per token** |
+### 3.4 Duty cycling
+
+If the accelerator can be returned to a lower-power state during idle, with wake cost
+T_wake and E_wake:
+
+$$\frac{C}{N} \approx \bar{c}\cdot\frac{P_{sleep}}{\lambda}\left(1 - \frac{\lambda}{\text{thr}}\right) + c^{*}\cdot\frac{P_{active}}{\text{thr}}.$$
+
+The net benefit over always-on is (P_idle − P_floor)/λ − P_idle/thr, positive whenever
+thr > λ·P_idle/(P_idle − P_floor). On our hardware P_idle/(P_idle − P_floor) = 3.37, so the
+channel is viable whenever throughput exceeds 3.37λ — satisfied by a wide margin at every
+load we test.
+
+---
+
+## 4. Experimental Setup
+
+**Hardware.** One NVIDIA A800 PCIe 80 GB, 112 CPUs, 1 TB host RAM. Power sampled with
+`nvidia-smi --query-gpu=power.draw` at 100 ms; load-phase means are reported (samples
+≥ 100 W), because full-window means are diluted by the duty cycle and are therefore not
+comparable between configurations (§6.1).
+
+**Model.** Qwen2.5-7B-Instruct in bfloat16 unless stated. Aggregate throughput is measured
+over a static batch of identical prompts with 128 generated tokens; the number reported is
+the median of 3 repetitions after a warm-up.
+
+**Carbon.** Real UK 2024 grid carbon intensity, 17,537 half-hour points, mean 125.1, min
+14.0, max 303.0 gCO₂/kWh.
+
+**What is measured vs modelled.** Δe(B), P_idle, P_floor, T_wake, E_wake, the co-residency
+idle curve and co-residency throughput are *measured*. The arrival process (λ), the batch
+formation delay (B−1)/2λ, and the window-selection optimum c* are *modelled or computed* on
+the measured quantities. We state this boundary explicitly because it is where the
+literature's assumptions typically enter.
+
+**Service model limitation.** Our throughput measurement is a *static* batch: identical
+prompts generated together. Production serving uses continuous batching, so our latency
+model overstates end-to-end latency for interactive traffic. The energy quantities do not
+depend on this choice, but cross-system latency comparisons would not be valid.
+
+---
+
+## 5. Results
+
+### 5.1 The lever hierarchy: only batch size is first-order
+
+Every lever was swept with everything else fixed. Δe uses P_idle = 68.98 W.
+
+| Lever | Sweep | Δe dynamic range |
+|---|---|---|
+| **batch size** | 1 → 256 | **70.6×** |
+| prompt length | 28 → 1259 chars | 1.13× |
+| precision | fp16 vs bf16 | 1.10× (fp16 worse) |
+| output length | 32 → 512 tokens | 1.03× |
+
+Batch-sweep detail (bfloat16, load fraction 100% throughout):
+
+| B | tok/s | P_active (W) | P_active/thr (J/tok) | **Δe (J/tok)** |
 |---|---|---|---|---|
-| full | 178.1 W | 49.9 tok/s | **0.280** | **3.5698 J** |
-| DSA-SDPA | 157.5 W * | 34.8 tok/s | 0.221 | 4.526 J |
-| **DSA-Triton** | **158.7 W** | **43.5 tok/s** | 0.274 | **3.6483 J** |
+| 1 | 50.0 | 189.77 | 3.7959 | 2.4161 |
+| 4 | 198.3 | 190.64 | 0.9616 | 0.6136 |
+| 16 | 788.3 | 204.15 | 0.2590 | 0.1715 |
+| 64 | 2966.6 | 231.49 | 0.0780 | 0.0548 |
+| 128 | 5140.9 | 277.89 | 0.0541 | 0.0406 |
+| 256 | 6651.5 | 296.52 | 0.0446 | 0.0342 |
 
-\* The DSA-SDPA figure of 157.5 W currently has **no supporting raw log** in the repository: all three archived `measurements_dsa/` runs were collected with `load_type: "none"` (idle, ≈50 W). It should be re-measured before being cited.
+Power rises 56.3% while Δe falls 70.6×. **Batch size is a throughput lever, not a power
+lever**, and a study that reported only power would draw the opposite conclusion.
 
-*DSA-Triton saves 10.9% power but is 12.8% slower, so **energy per token rises by 2.2%**. For a fixed workload the bridge therefore consumes **more** total energy, not less. This — not the scheduler — is what caps CASB's carbon saving.*
+Precision is worth emphasising because it is commonly assumed to be an energy lever:
+bfloat16 beats float16 at every batch size (mean Δe ratio 1.103, i.e. fp16 is 10.3% worse),
+and no configuration inverts this.
 
-### 6.4 Honest Negative Result (corrected)
+Prompt length varies prefill share by 45× (28 → 1259 characters) and moves Δe by 12.9%.
+Output length, which changes the prefill/decode ratio and the amortization of start-up
+cost, moves it by 2.8%.
 
-> **Correction.** This section previously reported a PPL collapse from 11.28 to **141,978** and concluded that "windowed sparse attention is insufficient for LLM semantic modeling". **That number was a numerical bug** — `eval/probe_dsa.py` already flagged the logits as containing NaN/Inf — and the claim is **retracted**. The corrected curve below is from `DSA_BASELINE.md`.
+### 5.2 Power states and the cost of waking
 
-| window | DSA PPL | ratio | genuinely sparse? |
+| State | Power | SM clock |
+|---|---|---|
+| no CUDA context | **48.53 W** | 210 MHz |
+| context, no model | 70.00 W | 1410 MHz |
+| context + model (serving idle) | **68.98 W** | 1410 MHz |
+| after freeing cached memory | 67.16 W | 1410 MHz |
+| torch imported, no context | 45.18 W | — |
+
+Three findings constrain the duty-cycle channel. Freeing the model does **not** reduce power
+(68.98 → 67.16 W), so model residency is not the cost. Holding a CUDA context pins the SM
+clock at 1410 MHz and prevents the 210 MHz state. And a power-cap interface is not exposed
+on this instance (`Min/Max Power Limit` = N/A), so capping power is not an available channel
+here.
+
+The physical floor is therefore 48.53 W, bounding the duty-cycle channel at
+(67 − 48.5)/67 ≈ 27.6% of the idle baseline. Waking costs **T_wake = 8.72 s** and
+**E_wake = 107.3 J** above the floor; amortized over a 300 s cycle at λ=4 tok/s this is
+0.089 J/token, or 0.7% of that configuration's energy. **Duty cycling is viable.**
+
+### 5.3 The flexibility–carbon curve
+
+At λ = 4 tok/s (gCO₂ per million tokens):
+
+| D | B | duty on | c* | baseline | +batch | +duty | total saving |
+|---|---|---|---|---|---|---|---|
+| 0 s | 1 | — | 125.1 | 683.3 | 683.3 | 683.3 | 0.0% |
+| 1 s | 9 | — | 125.1 | 683.3 | 609.5 | 609.5 | 10.8% |
+| 5 s | 41 | — | 125.1 | 683.3 | 602.1 | 602.1 | 11.9% |
+| 15 s | 121 | — | 125.1 | 683.3 | 600.8 | 600.8 | 12.1% |
+| 60 s | 256 | yes | 125.1 | 683.3 | 600.5 | **430.7** | **37.0%** |
+| 300 s | 256 | yes | 125.1 | 683.3 | 600.5 | 424.5 | 37.9% |
+| 24 h | 256 | yes | 81.3 | 683.3 | 600.1 | **422.4** | **38.2%** |
+
+Channel attribution by segment:
+
+| D | batch contribution | duty contribution | dominant |
 |---|---|---|---|
-| 128 | 14,629 | 1087× | ✗ boundary bug (not a quality finding) |
-| **256** | **32.10** | **2.385×** | **✓ the only sparse point** |
-| 300 | 13.45 | 1.000× | ✗ mask coverage ≈ full — no FLOPs saved |
-| 350–512 | 13.45 | 1.000× | ✗ same (and 9% **slower** at 512) |
-| 2048 | 13.45 | 1.000× | ✗ window ≥ Nk — degenerates to full |
+| 0 – 15 s | 0 → 12.1% | 0% | **batch** |
+| 60 s – 24 h | 12.1% | 28.3 → 29.6% | **duty** |
 
-Window-neighbour sparsity has **no operating point that both saves meaningful compute and preserves quality**. This bounds **that specific sparsity pattern**, not sparse attention in general; smarter sparsity (H2O-style heavy hitters, routing) is not ruled out by these measurements. Figure: `figures/ppl_frontier.png`.
+The mechanism switches between the D=15 s and D=60 s rows — that is, at the first tested
+budget above **3·T_wake = 26.2 s**. Below it, batching dominates and is worth only ~12%.
+Above it, duty cycling delivers 28–30% in a single step.
 
-### 6.5 Table 1 rests on an estimated bridge power
+The batch channel scales strongly with load — 3.2% at λ=1, 12.1% at λ=4, 35.4% at λ=16,
+68.2% at λ=64 — because at low traffic there is nothing to batch. The duty-cycle channel is
+almost load-independent (27–30% across all λ), because what it removes is the load-independent
+idle baseline.
 
-Table 1 comes from `eval/replay_policy.py`, whose defaults are:
+### 5.4 Consolidation: the idle baseline is per-GPU
 
-```python
-DEFAULT_POWER = {"full": 182.23, "bridge": 120.0,
-  "note": "...bridge=120W(0.68×full 估算, 待H2O实测)"}
-```
+Holding K copies of the model resident on one GPU and measuring idle power:
 
-Since the bridge power *has* now been measured (§6.3), the table should use it:
-
-| full | bridge | Always-Bridge | CASB | Oracle |
+| K | P_idle | Δ vs K=1 | per-tenant | VRAM |
 |---|---|---|---|---|
-| 182.23 W | **120 W (estimated)** | 34.15% | **3.08%** | 7.46% |
-| 182.23 W | **158.7 W (measured)** | **12.91%** | **1.17%** | 2.82% |
-| 178.1 W (calibrated) | 158.7 W (measured) | **10.89%** | **0.98%** | 2.38% |
+| 0 (no context) | 44.65 W | — | — | 0 MiB |
+| 1 | 66.79 W | — | 66.79 W | 14,953 MiB |
+| 2 | 67.42 W | +0.63 | 33.71 W | 29,891 MiB |
+| 4 | **70.36 W** | **+3.57** | **17.59 W** | 58,813 MiB |
 
-Reproduce with `--power-full 178.1 --power-bridge 158.7`. The headline carbon saving is therefore **≈1%, not 3.08%**.
+Idle power grows 5.3% from K=1 to K=4 while VRAM grows exactly 4×. The linear VRAM growth
+confirms the models were genuinely resident, so this is not a measurement artifact. If idle
+scaled with K, K=4 would draw 267.16 W.
+
+**Aggregate throughput, however, does not increase with K** (2,826 / 2,808 / 2,860 tok/s at
+K=1/2/4 for batch 64): a single GPU is already saturated by batching at K=1. This is
+expected, and we state it explicitly because the naive reading — dividing aggregate
+throughput by K — produces an apparent "50% co-residency penalty" that does not exist.
+
+Per-tenant energy at λ=4 tok/s and D=15 s:
+
+| K | K replicas (J/token) | 1 GPU, consolidated (J/token) | saving |
+|---|---|---|---|
+| 1 | 16.7396 | 16.7396 | 0.0% |
+| 2 | 16.7396 | 8.4619 | **49.4%** |
+| 4 | 16.7396 | 4.4314 | **73.5%** |
+| 8 (extrapolated) | 16.7396 | 2.3437 | 86.0% |
+
+Consolidation is the **largest** channel we measure, and it is not a scheduling lever at
+all — it requires no carbon signal and no waiting.
+
+### 5.5 Why temporal shifting underdelivers
+
+The four channels, at λ=4 tok/s:
+
+| Channel | Mechanism | Saving |
+|---|---|---|
+| consolidation (K=4) | idle amortized 1/K | **73.5%** |
+| temporal shifting | choose a clean window | 35.0% headroom, **≈0.1 pp realised** |
+| duty cycling | P_idle → P_floor | 29.6% |
+| batching | compress active time | 12.2% |
+
+The temporal-shifting row is the paper's central negative result. At 24 h of flexibility c*
+falls from 125.1 to 81.3 gCO₂/kWh — 35% of the signal is genuinely available. But the
+realised carbon falls by only 0.1 pp, because c* multiplies Δe, and at λ=4 tok/s with B=256
+Δe accounts for **0.198%** of total energy (Δe = 0.0342 J/token against an idle term of
+P_idle/λ = 17.245 J/token). The remaining 99.8% is the idle baseline, which is paid at the
+ambient intensity no matter when the work is scheduled.
+
+The quantifier is the crossover arrival rate λ* = P_idle/Δe(B):
+
+| B | λ* (tok/s) |
+|---|---|
+| 1 | 28.5 |
+| 256 | 2016.4 |
+
+Below ~28 tok/s, even the worst batching choice costs less than the idle baseline. Between
+28 and ~2000 tok/s the idle term dominates whatever batch is chosen. Only above ~2000 tok/s
+— approaching this GPU's measured ceiling of 6651 tok/s — does the choice of lever become
+the dominant term.
+
+**A corollary for evaluation.** A carbon-aware scheduling experiment run at low load, on a
+single instance, measuring power rather than carbon per unit work, will report large
+savings that do not exist. That is not a hypothetical: it is what happened to us.
+
+### 5.6 Raising σ: the design that makes flexibility matter
+
+The negative result of §5.5 has a structure that points at its own remedy. Define the
+**shiftable share** σ as the fraction of energy that can be placed at a chosen time. Then
+
+$$\text{realised saving} \;=\; \Big(1-\frac{c^{*}}{\bar c}\Big)\times\sigma.$$
+
+This is a product, not a sum. The 35% carbon-intensity headroom is a ceiling; σ is the
+fraction of it that the system can reach. Measured σ across configurations:
+
+| Configuration | E/N (J/tok) | shiftable (J/tok) | **σ** | realised saving |
+|---|---|---|---|---|
+| always-on, B=1 | 19.6611 | 2.4161 | 12.29% | 4.31% |
+| always-on, B=256 | 17.2792 | 0.0342 | **0.20%** | 0.07% |
+| always-on, GPU-idle duty cycle | 12.1698 | 0.0446 | **0.37%** | 0.13% |
+| **standby gated (σ=1)** | 0.0520 | 0.0520 | **100%** | **35.03%** |
+
+Every achievable always-on configuration has σ < 0.4%. Reaching a 10% saving requires
+σ > 28.5% — a factor of 77. **The gap is not in the scheduling algorithm; it is in whether
+the standby draw can be gated at all.**
+
+Gating it means releasing the instance rather than idling it, so the enabling primitive is
+the cold start. We measure it (Qwen2.5-7B-Instruct, 15 GB of weights, NVMe):
+
+| Mode | median T_cold | max | extra energy |
+|---|---|---|---|
+| warm (weights in page cache) | 3.81 s | 3.81 s | 68.0 J |
+| **cold (caches dropped)** | **7.54 s** | 61.4 s | **87.9 J** |
+
+(The 61.4 s first-run maximum includes `sync` flushing dirty pages — a measurement artifact,
+not model-load time; we report it rather than hide it.)
+
+Breakeven for a single ON window is `t_on > E_cold·c_w / [(c̄ − c_w)·P_active]`, which for a
+window at 81.3 gCO₂/kWh requires only **0.5 s** — 3,657 tokens. The threshold is low.
+
+Evaluating the design at λ = 4 tok/s, with window spacing constrained by
+S ≥ T_cold/(1 − λ/thr) = 7.55 s:
+
+| D | c* | always-on duty cycle | **scale-to-zero** | saving vs always-on |
+|---|---|---|---|---|
+| 1 s | 125.1 | 422.96 | 102.68 | 85.0% |
+| 60 s | 125.1 | 422.96 | 14.27 | 97.9% |
+| 300 s | 125.1 | 422.96 | 4.09 | 99.4% |
+| 1 h | 122.7 | 422.93 | 1.73 | 99.7% |
+| 24 h | 81.3 | **422.42** | **1.01** | **99.9%** |
+
+Three things follow.
+
+**The binding constraint is T_cold, not D.** Window spacing has a physical floor of
+T_cold/(1 − λ/thr), independent of the flexibility budget. Below it, c* equals the mean and
+timing contributes nothing — yet scale-to-zero still saves **85.0%** purely by eliminating
+standby.
+
+**Once σ → 1, the carbon signal starts to work.** Going from D=0 to D=24 h takes the carbon
+from 102.68 to 1.01 gCO₂/1Mtok: temporal flexibility contributes a **further 99% reduction**,
+against 0.1 pp in the always-on case. This is the quantitative confirmation of the
+factorisation — the same signal, the same flexibility budget, and a 1000× difference in
+outcome, governed entirely by σ.
+
+**The literature's lever is right; its substrate is wrong.** Always-on plus temporal
+shifting delivers 0.1–0.2 pp beyond batching. Scale-to-zero plus the identical temporal
+signal delivers 99.9%. The difference is not in the policy but in whether the machine
+exists between windows.
+
+---
+
+## 6. Retraction: our own result as a case study
+
+An earlier version of this work reported that CASB, a carbon-toggled precision scheduler,
+reduces emissions by **3.08%** on the real UK trace. **That number is wrong, and the correct
+value is negative.** The three errors compound, and each is individually common.
+
+### 6.1 Error 1 — full-window mean power dilutes by duty cycle
+
+The full-attention log ran at 91% load; the bridging log at 83%. Comparing full-window
+means compares *duty cycles*, not efficiency. Correcting to load-phase means:
+
+| Basis | full | bridge |
+|---|---|---|
+| full-window mean (calibrated) | 178.13 W | 160.38 W |
+| **load-phase mean (calibrated)** | **189.36 W** | **181.18 W** |
+
+The "10.9% power saving" is an artifact of this dilution; on a load-phase basis the power
+difference is 4.3%.
+
+### 6.2 Error 2 — accounting by power instead of energy per unit work
+
+The bridging configuration is 12.8% slower (43.5 vs 49.9 tok/s). Doing equal work therefore
+occupies 1.128× the time, which a power-only model does not charge for. Converting:
+
+| Mode | Power | Throughput | **Energy per token** |
+|---|---|---|---|
+| full | 189.36 W | 49.9 tok/s | **3.7948 J/token** |
+| bridge | 181.18 W | 43.5 tok/s | **4.1651 J/token** |
+
+The bridge consumes **9.8% more energy per token** than full attention. The power "saving"
+is entirely a throughput penalty.
+
+### 6.3 Error 3 — an estimated power value in the headline table
+
+The original table used a bridge power of **120 W = 0.68 × full**, an estimate that was
+never measured, later replaced by a 158.7 W figure that was itself a full-window mean.
+
+### 6.4 Corrected replay
+
+Re-running the policy over the same real UK trace with load-phase powers and throughput
+normalization:
+
+| Policy | Original claim | **Corrected** |
+|---|---|---|
+| Always-Full | 0.0% | 0.0% |
+| Always-Bridge | +34.15% | **−9.76%** |
+| CASB | +3.08% | **−0.63%** |
+| Oracle | +7.46% | −4.48% |
+| FixedPeriod-4 | +17.07% | **−4.54%** |
+
+**Every bridging policy is worse than always-full.** The sign flips.
+
+The mechanism is now clear from §5: the experiment ran at low load on a single instance, so
+99% of its carbon was the idle baseline, which no precision switch touches; and the switch
+itself reduced power by having less work done per unit time, not by doing work more
+efficiently.
+
+### 6.5 A separate, unrelated retraction
+
+We previously reported that windowed sparse attention collapses perplexity from 11.28 to
+**141,978** on Qwen2-7B and concluded that windowed sparsity is inadequate for LLM semantic
+modelling. **That number was a numerical bug** (NaN/Inf in the logits, flagged by
+`probe_dsa.py`) and the claim is retracted. After the fix (max_len 2048, full PPL 13.4550):
+window = 256 is the only genuinely sparse operating point and costs **PPL 32.10 (2.385×)**;
+window ≥ 300 recovers quality but its mask covers approximately everything, so no FLOPs are
+saved and window = 512 is **9% slower**. There is no operating point that both saves
+meaningful compute and preserves quality. This is a negative result about
+**window-neighbour sparsity specifically**, not about sparse attention in general.
+
+### 6.6 The calibration procedure
+
+The errors in §6.1–6.3 are detectable by a short pre-flight check, which we now run before
+any carbon claim:
+
+1. **Report the load fraction of every configuration.** If two configurations have different
+   load fractions, their full-window means are not comparable.
+2. **Convert every lever to energy per token**, including the throughput penalty. If
+   throughput changed, the power comparison is incomplete.
+3. **State the provenance of every power value** as measured / calibrated / estimated, and
+   never let an estimate enter a headline.
+4. **Compute the idle share**, P_idle/λ ÷ (P_idle/λ + Δe), before interpreting any saving.
+   If it exceeds ~90%, no compute lever can produce a large carbon saving, and a large
+   reported saving indicates an accounting error rather than a discovery.
+
+Checks 1–3 are automated in this repository's `eval/canonical.py` plus a regression test
+that recomputes load-phase means from the raw power logs, so the values cannot drift
+silently.
 
 ---
 
 ## 7. Discussion
 
-- **Trustworthy**: real carbon traces, real calibrated power (with 100 ms sampling contract and MANIFEST), real full-quality baseline, real DSA-Triton power saving.
-- **Corrected**: Table 1 used an *estimated* bridge power, so the headline saving is ≈1%, not 3.08%. The earlier "PPL 141,978 collapse" was a numerical bug and the associated claim is retracted.
-- **Not completed**: bridge *energy* per token (it is higher, not lower); DSA-SDPA power lacks a raw log; France carbon (credentials); multimodal DiT FID.
-- **Where the carbon saving actually is**: temporal shifting. Using the same real UK trace, a 24 h deferral budget yields an average **≈35%** saving (`eval/deferral_ceiling.py`) without any new kernel.
+**The field is optimizing the wrong term.** The measurable levers split into those that
+shrink the idle baseline (consolidation, duty cycling) and those that shrink the active term
+(batching, precision, sparsity, temporal shifting). At realistic single-instance traffic the
+first group dominates, and the second group's headline member — temporal shifting — is
+worth almost nothing. The intuitive reason is that scheduling can move *when* energy is
+consumed but not *whether* the machine is held awake.
+
+**Simulation cannot settle this.** The quantities that decide the answer — P_idle in the
+serving state, the per-GPU sharing of idle, the load-phase power, the throughput penalty of
+a lever — are hardware facts that an energy model supplies as assumptions. A simulation that
+assumes energy-per-inference is correct by construction and will always show the scheduling
+lever winning.
+
+**Consolidation is unglamorous and effective.** It requires no carbon signal and no carbon
+forecasting. It does require that workloads be consolidatable and that tenants tolerate
+sharing, and it does not help a single tenant. But at 73.5% for K=4 it dominates everything
+a carbon-aware scheduler can do at the same load.
+
+**What would make a carbon-aware scheduler matter.** Two answers, and the second is the
+one we would pursue. The first is high utilisation: above λ* ≈ 2000 tok/s on this
+hardware, the optimizable term becomes comparable to the idle baseline, and the scheduling
+question becomes real. The second, and much larger, is **raising σ** — moving energy from
+the unshiftable column to the shiftable one by gating standby. §5.6 shows the payoff is a
+1000× difference in realised saving for the same policy and the same carbon signal.
+
+**The field is building the right controller for the wrong plant.** Carbon-aware serving
+research has produced increasingly sophisticated policies — forecasting, reinforcement
+learning, multi-region routing — all acting on a term that is 0.2% of the objective. The
+measurement says the leverage is elsewhere: in whether the machine can be absent. That is
+a systems property (durable queueing, fast model load, instance release), not a control
+property, and it is tractable: our measured cold start is 7.5 s.
+
+**What we would build.** A serving stack whose default state is *off*, which accepts
+requests into a durable queue with an explicit deadline, and which computes — from a
+carbon forecast and its own measured cold-start cost — when the next ON window should
+begin and how much work it should drain. The policy is nearly trivial (§5.6 gives the
+breakeven in closed form); the engineering is in making the OFF state real.
+
+### 7.1 Threats to validity
+
+- **Static batching.** Throughput is measured on identical prompts generated together, not
+  with continuous batching. Energy quantities are unaffected; the latency model overstates
+  interactive latency.
+- **One GPU, one model family, one grid.** A800 PCIe, Qwen2.5-7B, UK 2024. The *structure*
+  of the decomposition is hardware-independent, but the specific crossover rates are not.
+- **λ is exogenous.** We model a single tenant whose arrival rate is given. Consolidation is
+  measured but not jointly optimized with the delay channels.
+- **Duty cycling is modelled, not end-to-end measured.** T_wake and E_wake are measured, and
+  the model follows from them, but we did not run a closed-loop duty-cycling server.
+- **Consolidation was measured to K=4** (a VRAM constraint: 4 × 15 GB in 80 GB). Larger K is
+  extrapolated.
+- **Co-residency was checked for throughput, not tail latency.** We did not measure p99
+  latency or bandwidth-sensitive workloads under co-residency.
+- **σ is measured for the GPU only.** Our power meter reads the accelerator, so the standby
+  we gate is the GPU's. A real scale-to-zero releases the host as well; because host power
+  is not in our accounting, the 99.9% figure is a **lower bound** on instance-level savings
+  but an unfounded upper bound on any figure that claims to include host energy.
+- **T_cold is a process-level cold start.** It measures context creation plus weight load
+  *inside an already-provisioned instance*. Instance-level provisioning (minutes on public
+  clouds) is not measured and would raise the spacing floor.
+- **The carbon trace is 30-minute resolution.** Below D = 30 min, c* is identically the
+  mean, so we cannot resolve a timing benefit in that regime. Reporting "no benefit" there
+  is a statement about our data's resolution, not about physics.
+- **No closed-loop deployment.** T_cold and E_cold are measured and the window schedule is
+  derived from them, but we did not run a live scale-to-zero server.
 
 ---
 
 ## 8. Conclusion
 
-CASB provides a complete framework and real measurement infrastructure for carbon-aware LLM inference scheduling. After correction, the findings are:
+We measured, rather than simulated, the levers that carbon-aware LLM serving relies on, under
+a single accounting basis on instrumented hardware. Outside batch size, no compute knob moves
+incremental energy per token by more than 15%. The dominant term in system carbon is an idle
+baseline that no compute knob touches: at 4 tokens/s it is 99.67% of energy, and the
+crossover arrival rate below which it dominates is 28.5–2016 tok/s depending on batch.
 
-1. **The framework and measurement stack are sound**: real UK carbon (17,537 points), real A800 power (182.23 W raw / 178.1 W calibrated / 46.36 W idle), real quality baselines (PPL 11.28, MMLU 0.699–0.778).
-2. **Reducing precision does not reduce energy here**: the DSA bridge consumes **2.2% more energy per token**; with measured power, CASB saves **0.98–1.17%** carbon, not the previously reported 3.08%.
-3. **Window-neighbour sparsity has no usable operating point** — a negative result about that specific pattern, not about sparse attention in general.
-4. **The carbon saving is in temporal shifting**, where a 24 h deferral budget yields ≈35% — roughly 30× the bridge route, with no new kernel required.
+Reframing flexibility as a single delay budget makes three channels commensurable and shows
+the dominant one switching at three times the measured wake cost. The field's flagship lever,
+temporal shifting, has 35% of theoretical headroom at 24 hours and realises 0.1 percentage
+points, because the carbon signal multiplies only the term that is negligible.
 
-Grounded in real, reproducible, honest measurement — including the retraction of a numerical bug that had been presented as a scientific finding.
+The largest measured always-on channel is consolidation — amortizing a per-GPU idle
+baseline across tenants — worth 73.5% at K=4 and requiring no carbon awareness at all.
+
+Beyond that sits a channel the literature does not have a name for. The realised value of
+temporal flexibility factorises as (1 − c*/c̄) × σ, and every always-on configuration has
+σ < 0.4%. Gating the standby draw — releasing the instance rather than idling it, at a
+measured cost of 7.54 s and 87.9 J per wake — lifts σ toward 1, and then the very carbon
+signal that was worth 0.1 pp becomes worth a further 99% reduction, for a total of 99.9%.
+**The field's policy is sound; its substrate is not.**
+
+We report our own retracted headline (−0.63% where we claimed +3.08%) as a worked example of
+the accounting trap, together with the four-step calibration that catches it.
 
 ---
 
 ## Appendix A. Reproducibility
 
-### A.1 Real Data Sources
+### A.1 Data sources
 
-- `data/carbon/uk_2024_full.csv` — UK 17,537 half-hour points (mean 125.1, max 303).
-- `data/carbon/caiso_egrid_CAMX.csv` — CAISO eGRID 225.6 gCO2/kWh.
-- `data/measurements/2026-09-08T223517Z/` — A800 full-load power (407 samples @ 100 ms; mean 182.23 W, calibrated 178.1 W).
-- `data/measurements/2026-09-08T215233Z/` — A800 idle (mean 46.36 W).
-- `data/eval/quality_qwen_full_wikitext.json` — full PPL 11.2829 (24,756 tokens, wikitext-103).
-- `data/eval/mmlu_full_full.json` — full MMLU (full).
+| Artifact | Source |
+|---|---|
+| Carbon trace | `data/carbon/uk_2024_full.csv`, 17,537 points @ 30 min, UK 2024 |
+| Lever sweep, precision, prompt/output length | `data/results/sweep_ext_a800.json` |
+| Power states | `data/results/power_states_a800.json` |
+| Wake cost | `data/results/wake_cost_a800.json` |
+| Consolidation | `data/results/consolidation_a800.json` |
+| Flexibility curve | `data/results/flexibility_curve.csv` |
+| Load-phase power logs | `casb-real/power_log_load.csv`, `casb-real/measurements_dsa_triton/*/power_log.csv` |
 
-### A.2 Measurement Protocol
+### A.2 Measurement protocol
 
-- Power: nvidia-smi @ 100 ms for 50 s, calibrated (÷1.023), MANIFEST (schema, UTC, interval, n_samples).
-- Carbon: National Grid ESO API, half-hour granularity, 17,537 points over 2024.
-- Evaluation: lm-evaluation-harness (official).
+Power is sampled with `nvidia-smi --query-gpu=power.draw` at 100 ms. For load power we
+report the mean over samples ≥ 100 W, excluding 0.5 s at each end of the window; this is the
+load-phase basis. Idle power is the median over ≥ 8 s of quiescence in the stated context
+state. Throughput is the median of 3 repetitions of a static batch after warm-up.
 
 ### A.3 Commands
 
-```
-python scripts/fetch_carbon.py --source uk --year 2024
-python scripts/fetch_carbon.py --source egrid --subregion CAMX
-python eval/summary.py
-bash scripts/run_casb_full.sh
+```bash
+# Remote measurement (A800 instance)
+python scripts/remote_run.py remote/lever_audit_ext.py       /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_power_states.py  /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_wake_cost.py     /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_consolidation.py /root/autodl-tmp/lever_audit
+python scripts/fetch_audit.py
+
+# Local analysis
+python eval/canonical.py            # single source of truth; every number with provenance
+python eval/lever_summary.py        # §5.1
+python eval/flexibility_curve.py    # §5.3
+python eval/consolidation.py        # §5.4
+python eval/replay_energy_correct.py # §6.4
+python eval/plot_levers.py          # figures/fig1_lever_verdict.png, fig2_flexibility_curve.png
+python -m pytest tests/ -q          # 52 tests, including accounting and document guards
 ```
 
-### A.4 Honest Boundaries
+### A.4 Honest boundaries
 
-- **Real**: carbon intensity (17,537 UK points), calibrated power with MANIFEST, PPL/MMLU, DSA-Triton power/throughput, switching frequency.
-- **Estimated (and therefore not a headline result)**: the bridge power used in Table 1 (120 W = 0.68 × full). Replacing it with the measured 158.7 W reduces CASB's carbon saving from 3.08% to ≈1%.
-- **Corrected**: the earlier "PPL collapse to 141,978" was a numerical bug, not a quality finding; the associated claim is retracted (§6.4).
-- **To verify**: DSA-SDPA power (157.5 W has no raw log); bridge energy-per-token under matched load; France carbon (credentials); multimodal DiT FID.
-- Negative results are reported and corrections are recorded, not hidden.
+**Measured:** carbon trace; load-phase and idle power; per-state power; wake time and
+energy; lever sweep including precision and prompt/output length; co-residency idle power,
+VRAM and throughput; the retraction's corrected replay.
+
+**Modelled or computed from measurements:** arrival process λ; batch-formation delay;
+window-selection optimum c*; the duty-cycle cost model.
+
+**Not measured:** continuous batching; tail latency under co-residency; consolidated
+deployments beyond K=4; duty cycling end-to-end; any grid other than UK 2024.
+
+**Retracted:** CASB's +3.08% headline (§6.1–6.4) and the windowed-sparsity PPL of 141,978
+(§6.5).

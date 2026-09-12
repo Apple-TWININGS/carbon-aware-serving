@@ -1,0 +1,95 @@
+{
+ "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+ "runs": [
+  {
+   "mode": "warm",
+   "drop_caches": "skipped",
+   "phases_s": {
+    "t_after_drop": 0.00015401840209960938,
+    "t_context": 1.6494073867797852,
+    "t_tokenizer": 3.9388725757598877,
+    "t_model": 7.404714822769165,
+    "t_first_token": 7.826210021972656
+   },
+   "t_cold_s": 7.826210021972656,
+   "E_total_J": 480.9984715306759,
+   "E_extra_J": 101.89034793496131,
+   "run": 0
+  },
+  {
+   "mode": "cold",
+   "drop_caches": "ok",
+   "phases_s": {
+    "t_after_drop": 56.505454301834106,
+    "t_context": 56.50574970245361,
+    "t_tokenizer": 56.78638792037964,
+    "t_model": 61.403226375579834,
+    "t_first_token": 61.43023896217346
+   },
+   "t_cold_s": 61.43023896217346,
+   "E_total_J": 319.4320491409302,
+   "E_extra_J": 87.86021469354631,
+   "run": 0
+  },
+  {
+   "mode": "warm",
+   "drop_caches": "skipped",
+   "phases_s": {
+    "t_after_drop": 0.00033664703369140625,
+    "t_context": 0.0005881786346435547,
+    "t_tokenizer": 0.26811814308166504,
+    "t_model": 3.7811381816864014,
+    "t_first_token": 3.8073198795318604
+   },
+   "t_cold_s": 3.8073198795318604,
+   "E_total_J": 244.97044905662537,
+   "E_extra_J": 67.97150386333465,
+   "run": 1
+  },
+  {
+   "mode": "cold",
+   "drop_caches": "ok",
+   "phases_s": {
+    "t_after_drop": 2.787932872772217,
+    "t_context": 2.788163900375366,
+    "t_tokenizer": 3.044754981994629,
+    "t_model": 7.517794370651245,
+    "t_first_token": 7.544164419174194
+   },
+   "t_cold_s": 7.544164419174194,
+   "E_total_J": 310.3668758392334,
+   "E_extra_J": 85.74408229351042,
+   "run": 1
+  },
+  {
+   "mode": "warm",
+   "drop_caches": "skipped",
+   "phases_s": {
+    "t_after_drop": 0.00020194053649902344,
+    "t_context": 0.00040268898010253906,
+    "t_tokenizer": 0.262683629989624,
+    "t_model": 3.653148889541626,
+    "t_first_token": 3.679152250289917
+   },
+   "t_cold_s": 3.679152250289917,
+   "E_total_J": 239.76262689113616,
+   "E_extra_J": 67.02791453599929,
+   "run": 2
+  },
+  {
+   "mode": "cold",
+   "drop_caches": "ok",
+   "phases_s": {
+    "t_after_drop": 2.198573589324951,
+    "t_context": 2.1988022327423096,
+    "t_tokenizer": 2.4659266471862793,
+    "t_model": 7.017347574234009,
+    "t_first_token": 7.043762922286987
+   },
+   "t_cold_s": 7.043762922286987,
+   "E_total_J": 317.3301661491394,
+   "E_extra_J": 88.03582508563997,
+   "run": 2
+  }
+ ]
+}

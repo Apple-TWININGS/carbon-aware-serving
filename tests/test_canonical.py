@@ -109,6 +109,41 @@ def test_throughput_penalty_is_the_claimed_value() -> None:
 def test_artifacts_exist() -> None:
     for p in (C.P_TRACE, C.P_SWEEP, C.P_STATES, C.P_WAKE, C.P_CONS, C.P_CURVE):
         assert p.exists(), f"缺少产物 {p.relative_to(ROOT)}（复现凭据必须入库）"
+    cold = ROOT / "data/results/coldstart_a800.json"
+    assert cold.exists(), "缺少冷启动凭据（σ→1 通道的全部依据）"
+
+
+def test_coldstart_is_cheap_enough_to_be_viable() -> None:
+    """scale-to-zero 通道成立的前提：冷启动代价足够小。
+
+    若 T_cold 或 E_cold 太大，σ→1 这条路就不成立，§5.6 的结论随之失效。
+    本测试把这个前提钉住，避免结论在无人察觉时失去依据。
+    """
+    import json
+
+    d = json.loads((ROOT / "data/results/coldstart_a800.json").read_text(encoding="utf-8"))
+    cold = [r for r in d["runs"] if r["mode"] == "cold"]
+    assert cold, "没有 cold 模式的冷启动测量"
+    ts = sorted(r["t_cold_s"] for r in cold)
+    es = sorted(r["E_extra_J"] for r in cold)
+    t_med, e_med = ts[len(ts) // 2], es[len(es) // 2]
+    assert t_med < 30.0, f"cold 中位 T_cold = {t_med:.1f}s 过大，scale-to-zero 不再可行"
+    assert e_med < 500.0, f"cold 中位 E_cold = {e_med:.1f}J 过大"
+    # 首次运行含 sync 假象，必须如实记录一个更大的最大值（否则掩饰了测量噪声）
+    assert max(ts) > t_med, "cold 运行的耗时应有散布；全等说明只测了一次"
+
+
+def test_warm_coldstart_is_faster_than_cold() -> None:
+    """warm 应快于 cold，否则说明 drop_caches 没生效。"""
+    import json
+
+    d = json.loads((ROOT / "data/results/coldstart_a800.json").read_text(encoding="utf-8"))
+    def med(mode: str) -> float:
+        xs = sorted(r["t_cold_s"] for r in d["runs"] if r["mode"] == mode)
+        return xs[len(xs) // 2] if xs else float("nan")
+    assert med("warm") < med("cold"), (
+        f"warm={med('warm'):.2f}s 应小于 cold={med('cold'):.2f}s"
+    )
 
 
 def test_idle_baseline_is_per_gpu_not_per_model() -> None:
