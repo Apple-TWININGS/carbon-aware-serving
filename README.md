@@ -4,40 +4,77 @@
 在用户感知不崩的前提下最大化绿色算力。全部结果基于 **A800 真机实测**，真实可复现。
 
 ## 为什么值得看（真实结果）
-- **真实 Table 1**（UK 真实碳强度 mean=125 + A800 真实满载功耗 182.2W）：
-  Always-Bridge 省 **34.15%**、FixedPeriod-4 省 **17.07%**、CASB 省 **3.08%**、Oracle 省 **7.46%**（相对 Always-Full）。
-  ⚠️ **该表使用 bridge 功耗 = 120W（估算值，0.68×full），不是实测。** 用本仓库**实测**的
-  DSA-Triton 功耗 158.7W 重算：**CASB 省碳降为 1.17%**（full 用校准值 178.1W 时 **0.98%**），
-  Always-Bridge 降为 **12.91%**。原始命令与复算见 `eval/replay_policy.py --power-bridge`。
-- **真实 full 质量基线**：PPL（wikitext-103）= **11.28**；全量 MMLU = humanities **0.699** / other **0.634** / social **0.778** / stem **0.638**。
-- **DSA-bridge 工程实测**：省电 **10.9%** + 速度 **-12.8%** + perf-per-watt **0.274**（约持平 full 0.280）。
-  ⚠️ 换算成**每 token 能量**：full **3.5698 J/token**，DSA-Triton **3.6483 J/token** ——
-  **bridge 每 token 多耗 2.2% 能量**。「省电」来自吞吐下降，不是每单位工作更省。
-- **诚实负结果（已更正）**：`window` 近邻稀疏**没有可用的工作点** ——
-  window=256 是唯一真正稀疏点，但 PPL 从 **13.45 升到 32.10（2.385×）**；
-  window≥300 覆盖率≈全连接、**不省算力**，window=512 还因 mask 开销**慢 9%**。
-  > **更正**：此处此前写的是「PPL 崩到 141,978，证明窗口化稀疏 attention 对 LLM
-  > 语义建模不够」。**那个数字是数值 bug（logits 含 NaN/Inf），该断言已撤回。**
-  > 完整说明见 [`DSA_BASELINE.md`](DSA_BASELINE.md) 顶部。
+
+### 头条：碳杠杆的层级与文献假设相反（A800 实测，见 [`LEVER_AUDIT.md`](LEVER_AUDIT.md)）
+
+把所有旋钮放在同一口径（增量能量 `Δe = (P_act−P_idle)/throughput`）上比较：
+
+| 旋钮 | 动态范围 |
+|---|---|
+| **batch 1→256** | **76.5×** |
+| prompt 长度 28→1259 字符 | 1.13× |
+| dtype（fp16 vs bf16） | 1.10×（fp16 更差） |
+| 生成长度 32→512 token | 1.02× |
+
+**batch 之外没有一阶杠杆。** 且 batch 是**吞吐**杠杆而非功率杠杆：功率 +56.3% 而 Δe 降 76.5×。
+
+把「灵活性」化成一个标量 D（单请求最大延迟），三条通道共用同一个 D：
+
+| D | 主导通道 | 节省（λ=4 tok/s） |
+|---|---|---|
+| ≤40 s | 凑批 batch | 12.1% |
+| ≥60 s | **占空比 duty** | **28–30%** |
+| 24 h | 时间选择 temp | 仅 +0.1 pp |
+
+关键数据：`P_idle=68.98 W`、`P_floor=48.53 W`（无 CUDA 上下文）、`T_wake=8.72 s`。
+**占空比通道的收益几乎与流量无关**（各 λ 下 27–30%），而时间平移在 24 h 有 35% 的
+`c*` 空间却几乎不兑现——因为它只乘在 Δe 上，而 λ=4 时 Δe 仅占总能耗 **0.33%**。
+
+> 本领域主打的时间平移通道，在真实单实例流量下是最弱的。文献里的可观数字往往来自
+> 把「可优化部分」当成了全部碳。
+
+### 次级：bridge / 稀疏 attention 的负结果（均已更正）
+
+- **DSA-bridge 工程实测**：省电 **10.9%** + 速度 **-12.8%**，但换算成**每 token 能量**
+  是 **+2.2%**——「省电」来自吞吐下降，不是每单位工作更省。
+  用实测满载功耗 189.36 W（full）/ 181.18 W（bridge）回放：**CASB −0.63%**，
+  所有 bridge 策略均为负。这是上面方法学陷阱的第一个实例。
+  > **更正**：此前写的「Always-Bridge 省 34.15%、CASB 省 3.08%」使用 bridge 功耗
+  > = 120W 的**估算值**（0.68×full），且未做负载相位校正。已撤回。
+- **诚实负结果**：`window` 近邻稀疏**没有可用的工作点** —— window=256 是唯一真正
+  稀疏点，但 PPL 从 **13.45 升到 32.10（2.385×）**；window≥300 覆盖率≈全连接、
+  **不省算力**，window=512 还因 mask 开销**慢 9%**。
+  > **更正**：此前写的「PPL 崩到 141,978」是数值 bug（logits 含 NaN/Inf），已撤回。
+  > 见 [`DSA_BASELINE.md`](DSA_BASELINE.md) 顶部。
+- **真实 full 质量基线**：PPL（wikitext-103）= **11.28**；全量 MMLU = humanities
+  **0.699** / other **0.634** / social **0.778** / stem **0.638**。
 
 > 完整论文与全部真实数字见 [`RESULTS_PAPER.md`](RESULTS_PAPER.md) 与 [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md)。
 
 ## 目录
 - `casb/`          **核心**：policy / bridging / 电网信号 / 能耗计量 / guardrail
 - `physics/hmmp/`  HMMP 宇宙学 N 体模拟（质量守恒校验工具）
-- `eval/`          真实回放 / 质量评测 / Table 1 / Pareto / summary（一键打印真实数字）
-- `scripts/`        数据采集 / 碳强度下载 / 一键真机实验（`run_casb_full.sh`）
-- `tests/`          回归测试
+- `eval/`          真实回放 / 质量评测 / 杠杆审计 / 弹性曲线 / Pareto（一键打印真实数字）
+- `remote/`        A800 真机测量脚本（杠杆扫描 / 功率态 / 唤醒代价）
+- `scripts/`       数据采集 / 碳强度下载 / 远端执行与取回（`remote_run.py`、`fetch_audit.py`）
+- `figures/`       论文图（fig1 杠杆裁决、fig2 灵活性–碳曲线）
+- `tests/`         回归测试
 
 ## 快速验证
     pytest tests/ -q
-    python eval/summary.py        # 一键打印全部真实数字
+    python eval/lever_summary.py       # 杠杆裁决表（A）
+    python eval/flexibility_curve.py   # 灵活性–碳曲线（B，核心结果）
+    python eval/plot_levers.py         # 出图 figures/fig{1,2}_*.png
+    python eval/summary.py             # 旧口径汇总（含未更正的负载相位均值，见下）
 
 ## 诚实边界
-- **真实**：碳强度（UK/CAISO）、功耗（A800 100ms+校准）、PPL/MMLU、Table 1、DSA-bridge 省电/速度、决策频率。
-- **估算**：bridge 功耗（120W = 0.68×full）。
-- **待测**：bridge 质量（稀疏 attention 在 LLM 崩,需更温和机制）；France 碳（需凭据）。
-- **绝不伪造**：负结果（稀疏 PPL 崩）如实呈现，不粉饰。
+- **真实**：碳强度（UK 2024 全量 17537 点 / 30 min）、功耗（A800 nvidia-smi 100 ms 采样）、
+  PPL/MMLU、杠杆审计全部数字、功率态与唤醒代价。
+- **模型简化（已标注）**：服务模型是**静态批**（同 prompt 同长度），非 continuous
+  batching，因此延迟被**高估**；λ 为外生常量（单租户单实例）；占空比假设请求可缓冲。
+- **未更正**：`eval/summary.py` 与 `README` 旧节仍使用**负载相位稀释**的均值功耗
+  （158.7 W / +2.2%），口径与 `LEVER_AUDIT.md` 的负载相位校正值不一致，待统一。
+- **绝不伪造**：负结果（稀疏 PPL 崩、bridge 每 token 更耗能、时间平移不兑现）如实呈现。
 
 ## 复现
 见 [`RUN_ON_A800.md`](RUN_ON_A800.md)（A800 真机步骤）与 [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md)（数据来源清单）。
