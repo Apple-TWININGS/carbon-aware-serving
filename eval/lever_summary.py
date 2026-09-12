@@ -22,9 +22,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# 直接以脚本方式运行时，sys.path[0] 是 eval/ 而不是仓库根，`from eval import canonical`
+# 会失败并静默回退到口径不同的 idle。显式把仓库根放进来。
+sys.path.insert(0, str(ROOT))
 
 
 def rows_of(doc: dict, kind: str, **match) -> list[dict]:
@@ -44,11 +48,22 @@ def de(r: dict, idle: float) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default=str(ROOT / "data/results/sweep_ext_a800.json"))
+    ap.add_argument("--idle-override", type=float, default=None,
+                    help="覆盖空闲功率基线；默认用 canonical 的服务态空闲")
     args = ap.parse_args()
 
     doc = json.loads(Path(args.json).read_text(encoding="utf-8"))
-    idle = doc["idle_W"]
-    print(f"[sweep] {Path(args.json).name}   idle = {idle:.2f} W\n")
+    # 基线必须是**服务态**空闲（持 CUDA 上下文 + 模型）。审计 JSON 自带的 idle_W 是在
+    # 建立上下文之前测的，用它会把 Δe 系统性高估约 17%。
+    try:
+        from eval import canonical as _C
+        idle = args.idle_override or _C.POWER_STATES_W["idle_serving_W"]
+        basis = "canonical.POWER_STATES_W['idle_serving_W']"
+    except ImportError:
+        idle = args.idle_override or doc["idle_W"]
+        basis = "审计 JSON 自带 idle_W（回退，口径可能不一致）"
+    print(f"[sweep] {Path(args.json).name}")
+    print(f"[基线] P_idle = {idle:.2f} W   来源: {basis}\n")
 
     verdicts: list[tuple[str, float, str]] = []
 

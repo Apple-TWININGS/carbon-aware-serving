@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""单一事实来源：本仓库全部头条数字，各带产出脚本与口径。
+
+为什么需要这个模块
+------------------
+本仓库此前把同一批数字**手抄**在多处（`eval/summary.py` 的 REAL 字典、
+`README.md`、`RESULTS_PAPER.md`、`replay_energy_correct.py` 的常量，等等）。任何一次
+口径修正都只改了其中一两处，于是文档之间开始互相矛盾——`README` 说 full 是 178.1 W、
+回放脚本说 189.36 W，而两者都自称「实测」。
+
+本模块把口径收敛到一处。规则：
+
+  1. 能读产物的就读产物，**不手抄**（`load_*` 函数）。
+  2. 只能从原始日志算的，在这里写常量，并由 `tests/test_canonical.py` **重算校验**。
+  3. 每个数字都标注 `source`（产出脚本）与 `basis`（口径）。口径不同的数字**不放在
+     同一层**，避免被无意间比较。
+  4. 被取代的旧值不删除，移入 `SUPERSEDED` 并注明取代者与被取代的原因。
+
+用法
+----
+    python -m eval.canonical          # 打印全部口径与来源
+"""
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+J_PER_KWH = 3.6e6
+
+# ---------------------------------------------------------------------------
+# 1. 原始产物路径
+# ---------------------------------------------------------------------------
+
+P_TRACE = ROOT / "data/carbon/uk_2024_full.csv"
+P_SWEEP = ROOT / "data/results/sweep_ext_a800.json"
+P_STATES = ROOT / "data/results/power_states_a800.json"
+P_WAKE = ROOT / "data/results/wake_cost_a800.json"
+P_CURVE = ROOT / "data/results/flexibility_curve.csv"
+
+P_FULL_LOG = ROOT / "casb-real/power_log_load.csv"
+P_BRIDGE_LOG = ROOT / "casb-real/measurements_dsa_triton/2026-09-09T065715Z/power_log.csv"
+
+# ---------------------------------------------------------------------------
+# 2. 负载相位校正后的功耗 —— 权威口径
+#
+# 动机：`power_log_load.csv`（full）负载占比 91%，而 bridge 日志只有 83%。
+# 直接比**全窗均值**得到「省电 10.9%」，那其实是**占空比差异**，不是效率差异。
+# 只有「负载段均值」才是可比口径。
+# ---------------------------------------------------------------------------
+
+IDLE_THR_RAW_W = 100.0     # 原始日志中低于此值视为空转段
+CAL = 1.023                # 功耗计校准系数
+
+# 由 tests/test_canonical.py 从原始日志重算校验
+LOAD_PHASE_RAW_W = {
+    "full": 193.71,        # casb-real/power_log_load.csv，负载占比 91%
+    "bridge": 185.35,      # DSA-Triton run2，负载占比 83%
+}
+LOAD_PHASE_CAL_W = {k: v / CAL for k, v in LOAD_PHASE_RAW_W.items()}
+
+THROUGHPUT_TOK_S = {"full": 49.9, "bridge": 43.5}
+
+ENERGY_PER_TOKEN_J = {
+    k: LOAD_PHASE_CAL_W[k] / THROUGHPUT_TOK_S[k] for k in LOAD_PHASE_RAW_W
+}
+BRIDGE_ENERGY_PENALTY = ENERGY_PER_TOKEN_J["bridge"] / ENERGY_PER_TOKEN_J["full"] - 1
+
+# ---------------------------------------------------------------------------
+# 3. 电源状态与唤醒代价（A800 PCIe 实测）
+#
+# 注意有三个不同的「空闲」口径，不可混用：
+#   idle_serving_W  —— 持 CUDA 上下文 + 模型，即**服务态**空闲。Δe 应该减它。
+#   idle_context_W  —— 持上下文、无模型。
+#   floor_W         —— 无 CUDA 上下文，卡自己的物理地板。休眠通道只能降到这。
+#   idle_prectx_W   —— torch 已导入、尚未建上下文。**最容易误用**：早先的杠杆审计
+#                      就是用它做的 Δe 基线，导致 Δe 被高估约 17%（B=1 时）。
+# ---------------------------------------------------------------------------
+
+POWER_STATES_W = {
+    "floor_W": 48.53,
+    "idle_context_W": 70.00,
+    "idle_serving_W": 68.98,
+    "idle_empty_cache_W": 67.16,
+    "idle_prectx_W": 45.18,
+}
+WAKE = {"t_wake_s": 8.72, "extra_J": 107.3, "total_J": 530.6}
+
+# ---------------------------------------------------------------------------
+# 4. 被取代的旧值（保留以备审计；**不得再作为结论引用**）
+# ---------------------------------------------------------------------------
+
+SUPERSEDED = {
+    "power.full_window_mean_calibrated_W": {
+        "value": 178.13, "replaced_by": "LOAD_PHASE_CAL_W['full'] (189.36 W)",
+        "why": "全窗均值被空转样本稀释，且与 bridge 的占空比不同，不可比",
+    },
+    "power.bridge_window_mean_calibrated_W": {
+        "value": 160.38, "replaced_by": "LOAD_PHASE_CAL_W['bridge'] (181.18 W)",
+        "why": "同上；「省电 10.9%」正是由此产生",
+    },
+    "power.bridge_estimated_W": {
+        "value": 120.0, "replaced_by": "LOAD_PHASE_CAL_W['bridge'] (181.18 W)",
+        "why": "估算值（0.68×full），从未实测；Table 1 用它算出了 +3.08%",
+    },
+    "power.full_raw_W": {
+        "value": 182.23, "replaced_by": "LOAD_PHASE_RAW_W['full'] (193.71 W)",
+        "why": "全窗均值口径，未做负载相位切分",
+    },
+    "dsa_bridge.energy_per_token_J": {
+        "value": 3.6483, "replaced_by": f"ENERGY_PER_TOKEN_J['bridge'] "
+                                        f"({ENERGY_PER_TOKEN_J['bridge']:.4f})",
+        "why": "用 158.7 W 全窗均值；负载段校正后为 181.18 W",
+    },
+}
+
+# ---------------------------------------------------------------------------
+# 5. 从产物加载的分析（不手抄）
+# ---------------------------------------------------------------------------
+
+
+def load_carbon() -> dict:
+    """真实 UK 2024 碳强度轨迹。"""
+    vals: list[float] = []
+    with P_TRACE.open(encoding="utf-8-sig", newline="") as fh:
+        for row in csv.DictReader(fh):
+            vals.append(float(row["carbon_intensity_gco2_kwh"]))
+    return {"path": str(P_TRACE.relative_to(ROOT)), "n": len(vals),
+            "mean": sum(vals) / len(vals), "min": min(vals), "max": max(vals),
+            "interval_s": 1800.0, "values": vals}
+
+
+def load_sweep() -> dict:
+    """杠杆扫描（A 部分）。"""
+    return json.loads(P_SWEEP.read_text(encoding="utf-8"))
+
+
+def load_curve() -> list[dict]:
+    """灵活性–碳曲线（B 部分）。"""
+    with P_CURVE.open(encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def lever_ranges() -> dict:
+    """每个旋钮的 Δe 动态范围（用服务态空闲做基线）。"""
+    doc = load_sweep()
+    idle = POWER_STATES_W["idle_serving_W"]
+
+    def de(r: dict) -> float:
+        return (r["load_W"] - idle) / r["tok_per_s"]
+
+    rows = doc["rows"]
+    bt = sorted([r for r in rows if r["kind"] == "batch"
+                 and r["dtype"] == "bfloat16"], key=lambda r: r["batch"])
+    pl = sorted([r for r in rows if r["kind"] == "prompt_len"
+                 and r["dtype"] == "bfloat16"], key=lambda r: r["prompt_chars"])
+    ol = sorted([r for r in rows if r["kind"] == "out_len"
+                 and r["dtype"] == "bfloat16"], key=lambda r: r["new_tokens"])
+    out = {}
+    if bt:
+        out["batch"] = de(bt[0]) / de(bt[-1])
+    if len(pl) >= 2:
+        out["prompt_len"] = de(pl[-1]) / de(pl[0])
+    if len(ol) >= 2:
+        out["out_len"] = de(ol[-1]) / de(ol[0])
+    dts = []
+    for b in sorted({r["batch"] for r in rows if r["kind"] == "batch"}):
+        a = [r for r in rows if r["kind"] == "batch" and r["dtype"] == "bfloat16"
+             and r["batch"] == b]
+        c = [r for r in rows if r["kind"] == "batch" and r["dtype"] == "float16"
+             and r["batch"] == b]
+        if a and c:
+            dts.append(de(c[0]) / de(a[0]))
+    if dts:
+        out["dtype"] = sum(dts) / len(dts)
+    return out
+
+
+def main() -> int:
+    c = load_carbon()
+    print("=" * 78)
+    print("canonical：本仓库头条数字的单一事实来源")
+    print("=" * 78)
+    print(f"[碳] {c['path']}  n={c['n']}  mean={c['mean']:.1f}  "
+          f"min={c['min']:.1f}  max={c['max']:.1f} gCO2/kWh")
+    print(f"     来源: scripts/fetch_carbon.py")
+
+    print("\n[功耗：负载相位校正后 —— 权威口径]")
+    print(f"     {'模式':<8}{'原始 W':>10}{'校准 W':>10}{'tok/s':>9}{'J/token':>11}")
+    for k in ("full", "bridge"):
+        print(f"     {k:<8}{LOAD_PHASE_RAW_W[k]:>10.2f}{LOAD_PHASE_CAL_W[k]:>10.2f}"
+              f"{THROUGHPUT_TOK_S[k]:>9.1f}{ENERGY_PER_TOKEN_J[k]:>11.4f}")
+    print(f"     来源: eval/audit_power_loadphase.py")
+    print(f"     bridge 每 token 能量高 {BRIDGE_ENERGY_PENALTY:+.1%}")
+
+    print("\n[功率态 —— 四个不同口径，不可混用]")
+    for k, v in POWER_STATES_W.items():
+        print(f"     {k:<24}{v:>8.2f} W")
+    print(f"     来源: remote/measure_power_states.py")
+    print(f"     Δe 的基线必须用 idle_serving_W；用 idle_prectx_W 会高估 Δe ~17%")
+
+    print(f"\n[唤醒] T_wake={WAKE['t_wake_s']} s  额外能量={WAKE['extra_J']} J  "
+          f"总={WAKE['total_J']} J")
+    print(f"       来源: remote/measure_wake_cost.py")
+
+    print("\n[杠杆动态范围]")
+    for k, v in sorted(lever_ranges().items(), key=lambda x: -x[1]):
+        print(f"     {k:<14}{v:>8.2f}×")
+    print(f"       来源: eval/lever_summary.py")
+
+    print(f"\n[被取代的旧值 —— 不得再作为结论引用，共 {len(SUPERSEDED)} 条]")
+    for k, v in SUPERSEDED.items():
+        print(f"     {k}\n        旧值 {v['value']}  →  新值 {v['replaced_by']}"
+              f"\n        原因: {v['why']}")
+    print("=" * 78)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -43,6 +43,7 @@ import argparse
 import csv
 import json
 import math
+import sys
 from collections import deque
 from pathlib import Path
 
@@ -133,10 +134,27 @@ def load_sweep(path: Path) -> dict:
     """从 lever audit JSON 抽 (batch -> 吞吐, 负载功率, dtype) 与空闲功率。
 
     兼容两代 schema。同一 batch 只保留首次出现，避免 dtype 扫描互相覆盖。
+
+    **空闲基线**优先取 canonical 的服务态值（持 CUDA 上下文 + 模型）。审计 JSON 自带的
+    `idle_W` 是在建立上下文之前测的（45.18 W vs 服务态 68.98 W），用它会把 Δe 系统性
+    高估约 17%。
     """
     raw = json.loads(path.read_text(encoding="utf-8"))
-    idle = raw.get("idle_W")
-    idle = float(idle) if idle else float("nan")
+    idle = None
+    basis = None
+    try:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from eval import canonical as _C
+        idle = _C.POWER_STATES_W["idle_serving_W"]
+        basis = "canonical.POWER_STATES_W['idle_serving_W']"
+    except Exception as exc:  # noqa: BLE001
+        # 回退必须**响亮**：账目路径上的静默回退正是本仓库口径漂移的成因。
+        print(f"[warn] 无法载入 canonical（{type(exc).__name__}: {exc}）；"
+              f"回退到审计 JSON 的 idle_W，口径可能与服务态不一致",
+              file=sys.stderr, flush=True)
+    if idle is None:
+        idle = float(raw.get("idle_W") or float("nan"))
     pts: dict[int, dict] = {}
     for r in raw.get("rows", []):
         if r.get("kind") not in (None, "batch"):
@@ -153,7 +171,8 @@ def load_sweep(path: Path) -> dict:
                            "dtype": r.get("dtype", ""), "source": path.name})
     if not pts:
         raise SystemExit(f"{path}: 没有可用 batch 行")
-    return {"idle_W": idle, "points": [pts[k] for k in sorted(pts)],
+    return {"idle_W": idle, "idle_basis": basis,
+            "points": [pts[k] for k in sorted(pts)],
             "path": str(path), "raw": raw}
 
 
