@@ -54,11 +54,16 @@ P_BRIDGE_LOG = ROOT / "casb-real/measurements_dsa_triton/2026-09-09T065715Z/powe
 IDLE_THR_RAW_W = 100.0     # 原始日志中低于此值视为空转段
 CAL = 1.023                # 功耗计校准系数
 
-# 由 tests/test_canonical.py 从原始日志重算校验
+# 由 tests/test_canonical.py 从原始日志重算校验。
+#
+# 存**全精度**值：此前存的是四舍五入到 2 位的 193.71，导致 193.71/1.023 = 189.35，
+# 而真实值是 189.36——文档与 canonical 因此差 0.01 W，被 test_docs_consistency 抓到。
+# 精度损失本身就是一种口径漂移，所以这里保留原始浮点。
 LOAD_PHASE_RAW_W = {
-    "full": 193.71,        # casb-real/power_log_load.csv，负载占比 91%
-    "bridge": 185.35,      # DSA-Triton run2，负载占比 83%
+    "full": 193.71278378378386,     # casb-real/power_log_load.csv，负载占比 90.9%
+    "bridge": 185.35080691642654,   # DSA-Triton run2，负载占比 83.2%
 }
+LOAD_FRACTION = {"full": 0.909, "bridge": 0.832}
 LOAD_PHASE_CAL_W = {k: v / CAL for k, v in LOAD_PHASE_RAW_W.items()}
 
 THROUGHPUT_TOK_S = {"full": 49.9, "bridge": 43.5}

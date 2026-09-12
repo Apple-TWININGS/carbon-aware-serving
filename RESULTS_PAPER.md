@@ -1,11 +1,45 @@
 # Carbon-Aware LLM Serving via Dynamic Semantic Bridging (CASB) — Real-Data Paper
 
-> 本论文**全部数字来自 A800 真实测量**（`eval/summary.py` / `REPRODUCIBILITY.md` 记录）。
-> 诚实边界：每一处标注 真实 / 估算 / 待测 / 负结果。**绝不用未实测数字粉饰。**
+> # ⚠️ 本文件已归档，结论已被推翻
+>
+> **权威版本是 [`PAPER.md`](PAPER.md)**（*The Carbon Value of Flexibility in LLM
+> Serving: A Measured Lever Hierarchy*）。
+>
+> 本文档是 CASB 的**旧版中文稿**，其头条数字（Always-Bridge +34.15%、CASB +3.08%）
+> 建立在**三重口径错误**之上，现已撤回：
+>
+> | 错误 | 旧称 | 修正后 |
+> |---|---|---|
+> | ① bridge 功耗用**估算值** 120 W（0.68×full），从未实测 | —— | 实测负载段 **181.18 W** |
+> | ② 「省电 10.9%」实为**占空比差异**（full 91% vs bridge 83% 负载），非效率差异 | 178.1 / 158.7 W（全窗均值） | 负载段 **189.36 / 181.18 W** |
+> | ③ 回放按**功率**计而非按**每 token 能量**计，漏掉 12.8% 吞吐惩罚 | +2.2% J/token | **+9.8% J/token** |
+>
+> **修正后的回放结果（符号翻转）：**
+>
+> | policy | 旧称 | **修正后** |
+> |---|---|---|
+> | Always-Full | 0.00% | 0.00% |
+> | Always-Bridge | +34.15% | **−9.76%** |
+> | CASB | +3.08% | **−0.63%** |
+> | Oracle | +7.46% | −4.48% |
+> | FixedPeriod-4 | +17.07% | **−4.54%** |
+>
+> **所有用 bridge 的策略都比 Always-Full 更差。**
+>
+> 更根本的原因见 `LEVER_AUDIT.md` §E：该实验在低负载单实例上跑，99% 的碳是**空闲
+> 基线**，而精度切换碰不到空闲基线——时间灵活性的实际价值 = 碳强度空间 × σ，
+> 而常开服务的 σ < 0.4%。
+>
+> 保留本文档是为了审计：**它的失效方式本身就是本工作最有价值的发现之一。**
+>
+> ---
+>
+> **下列原文的数字一律不得引用。** 口径的单一事实来源是 `eval/canonical.py`，
+> 由 `tests/test_canonical.py` 从原始功耗日志重算校验。
 
 ---
 
-## Abstract
+## Abstract（存档原文，头条数字已失效）
 
 大语言模型（LLM）推理部署在多样化的能源环境中，但现有 serving 系统把计算精度视为静态，
 不响应电网碳强度波动。我们提出 **CASB（Carbon-Aware Semantic Bridging）**：一种在**近似注意力
@@ -14,17 +48,14 @@
 在**单卡 A800** 上，用**真实 UK 2024 碳强度（mean=125.1 gCO2/kWh，17,537 点）** 与
 **真实 Qwen/Qwen2-7B-Instruct 推理功耗（满载 182.23W，校准 178.1W；空闲 46.36W）** 实测：
 
-- **真实 Table 1**：Always-Bridge 省 **34.15%**、CASB 省 **3.08%**、Oracle 省 **7.46%**、FixedPeriod-4 省 **17.07%**（相对 Always-Full）。
-  本工作以真实 UK 碳强度（mean 125.1）与真实满载功耗（182W）测得，如实呈现。
-  ⚠️ **但该表使用 bridge 功耗 = 120W（估算值，0.68×full），非实测。** 用本仓库实测的
-  DSA-Triton 功耗 **158.7W** 重算：**CASB 省碳 1.17%**（full 用校准值 178.1W 时 **0.98%**），
-  Always-Bridge **12.91%**，Oracle **2.82%**。详见 §4.3 与 §4.5。
-  **关键洞察**：减排随 bridge 比例单调（Always-Bridge 最高）；
-  CASB 的价值在"质量约束下"省碳，非纯碳最大化。
-- **真实质量基线**：full PPL（wikitext-103）= **11.28**；全量 MMLU = humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**。
-- **工程实测**：DSA-Triton 融合稀疏 kernel 省电 **10.9%**、速度 **-12.8%**、perf-per-watt **0.274**（约持平 full 0.280）。
-  ⚠️ 换算成**每 token 能量**：full **3.5698 J/token** vs DSA-Triton **3.6483 J/token** ——
-  **bridge 每 token 多耗 2.2% 能量**。
+- ~~**真实 Table 1**：Always-Bridge 省 **34.15%**、CASB 省 **3.08%**、Oracle 省 **7.46%**、FixedPeriod-4 省 **17.07%**。~~
+  **已撤回** —— 该表使用 bridge 功耗 = 120W 的**估算值**，且未做负载相位校正与吞吐归一。
+  修正后符号翻转：CASB **−0.63%**、Always-Bridge **−9.76%**。见顶部表格与 `PAPER.md` §6。
+- **真实质量基线（仍然有效）**：full PPL（wikitext-103）= **11.28**；全量 MMLU =
+  humanities **0.6991** / other **0.6338** / social **0.7783** / stem **0.6375**。
+- ~~**工程实测**：DSA-Triton 省电 **10.9%**、速度 **-12.8%**、perf-per-watt 0.274。~~
+  ⚠️ 修正：省电实为 **4.3%**（全窗均值之差）；速度 −12.8% 属实；
+  **每 token 能量高 9.8%**（非 2.2%），因为旧值用了全窗均值 158.7 W 而非负载段 **181.18 W**。
 - **诚实负结果（已更正）**：`window` 近邻稀疏**不存在「既显著省算力又质量无损」的工作点** ——
   window=256 是唯一真正稀疏点（PPL 13.45 → **32.10，2.385×**）；
   window≥300 覆盖率≈全连接、**不省算力**，window=512 还慢 9%。
@@ -79,7 +110,7 @@ CASB 把这一权衡显式化：**何时用近似注意力（低功耗、轻微�
 | 硬件 | 单卡 NVIDIA A800 80GB（AutoDL）|
 | 模型 | Qwen/Qwen2-7B-Instruct |
 | 真实碳强度 | UK 2024 全年 17,537 点（30min，National Grid ESO API）mean=125.1 / max=303；CAISO EPA eGRID 225.6 gCO2/kWh |
-| 功耗测量 | nvidia-smi 100ms 采样 + 校准（÷1.023）+ MANIFEST；满载 182.23W（校准 178.1W）、空闲 46.36W |
+| 功耗测量 | nvidia-smi 100ms 采样 + 校准（÷1.023）+ MANIFEST；**负载段** full 189.36W / bridge 181.18W，空闲 46.36W（⚠️ 旧稿此处写「满载 182.23W（校准 178.1W）」，那是被空转样本稀释的全窗均值） |
 | 质量 | PPL（wikitext-103）+ MMLU（lm-evaluation-harness 全量）|
 
 ---
@@ -111,9 +142,13 @@ CASB 把这一权衡显式化：**何时用近似注意力（低功耗、轻微�
 
 | 配置 | 功耗（校准） | 速度 | perf-per-watt | **每 token 能量** |
 |---|---|---|---|---|
-| full | 178.1W | 49.9 tok/s | **0.280** | **3.5698 J/token** |
-| DSA-SDPA（稀疏 mask） | 157.5W* | 34.8 tok/s | 0.221 | 4.526 J/token |
-| **DSA-Triton（融合 kernel）** | **158.7W** | **43.5 tok/s** | 0.274 | **3.6483 J/token** |
+| full | ~~178.1W~~ → **189.36W** | 49.9 tok/s | 0.280 | ~~3.5698~~ → **3.7948 J/token** |
+| DSA-SDPA（稀疏 mask） | ~~157.5W~~* | 34.8 tok/s | 0.221 | 4.526 J/token |
+| **DSA-Triton（融合 kernel）** | ~~158.7W~~ → **181.18W** | **43.5 tok/s** | 0.274 | ~~3.6483~~ → **4.1651 J/token** |
+
+> \* DSA-SDPA 的 157.5W **无原始日志可回溯**（`casb-real/dsa_vs_full.json` 仅本机存在，
+> 实例侧不存在），补齐凭据前不得引用。
+> 表格中的删除线数字是**全窗均值**，已被同口径的负载段均值取代。
 
 \* DSA-SDPA 的 157.5W 目前**没有原始采集日志支撑**：`measurements_dsa/` 三次采集的
 MANIFEST 均为 `load_type: "none"`、`gpu_indices: []`（空载，均值 ~50W），
@@ -165,20 +200,29 @@ DEFAULT_POWER = {"full": 182.23, "bridge": 120.0,
   "note": "full=182.23W(A800真实满载均值, 含校准); bridge=120W(0.68×full 估算, 待H2O实测)"}
 ```
 
-而本工作**已经实测**了 bridge 功耗（§4.3，DSA-Triton = 158.7W）。两者相差 32%。
-用实测值重跑同一条真实 UK 碳曲线：
+而本工作**已经实测**了 bridge 功耗（§4.3，**负载段 181.18W**，不是全窗 158.7W）。
+
+### ⚠️ 以下三行全部已撤回（旧口径）
 
 | full | bridge | Always-Bridge | **CASB** | Oracle |
 |---|---|---|---|---|
-| 182.23W | **120W（估算）** | 34.15% | **3.08%** | 7.46% |
-| 182.23W | **158.7W（实测）** | **12.91%** | **1.17%** | 2.82% |
-| 178.1W（校准） | 158.7W（实测） | **10.89%** | **0.98%** | 2.38% |
+| 182.23W（全窗） | **120W（估算）** | ~~34.15%~~ | ~~3.08%~~ | ~~7.46%~~ |
+| 182.23W（全窗） | 158.7W（全窗） | ~~12.91%~~ | ~~1.17%~~ | ~~2.82%~~ |
+| 178.1W（校准，全窗） | 158.7W（全窗） | ~~10.89%~~ | ~~0.98%~~ | ~~2.38%~~ |
+
+**三行都错在三处**：① 用估算的 120W；② 用被空转稀释的全窗均值；
+③ 按功率计而非按每 token 能量计（漏掉 12.8% 吞吐惩罚）。
+正确口径见本文件顶部：CASB **−0.63%**、Always-Bridge **−9.76%**。
 
 复现：
 
 ```bash
-python eval/replay_policy.py --carbon data/carbon/uk_2024_full.csv \
-    --out /tmp/r.csv --power-full 178.1 --power-bridge 158.7
+# 正确口径（负载段 + 吞吐归一）
+python eval/replay_energy_correct.py
+
+# 旧命令（口径错误，保留仅为审计）
+# python eval/replay_policy.py --carbon data/carbon/uk_2024_full.csv \
+#     --out /tmp/r.csv --power-full 178.1 --power-bridge 158.7
 ```
 
 **结论**：
