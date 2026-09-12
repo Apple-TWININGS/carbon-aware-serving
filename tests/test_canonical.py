@@ -185,6 +185,100 @@ def test_sleeper_is_not_better_at_every_budget() -> None:
     )
 
 
+def test_context_residual_invalidates_the_sleeper_tier() -> None:
+    """sleeper 层级被实测推翻：CUDA 上下文残余无法在进程内回收。
+
+    这是本工作第 4 次「工具的失败/假设被当成世界的属性」——前三次是静默的，
+    这一次是一个**设计假设**被测量直接证否。必须由测试钉住，
+    否则后续改动可能把 L2 重新当成有效的 σ 层级。
+    """
+    assert C.WAKE_TIERS["L2_sleeper"]["sigma_valid"] is False, (
+        "L2 sleeper 对 σ 框架无效（持有 CUDA 上下文，待机 66 W 而非地板）"
+    )
+    assert C.WAKE_TIERS["L0_fresh"]["sigma_valid"] is True
+    assert C.CONTEXT_RESIDUAL_W > 15.0, (
+        f"上下文残余仅 {C.CONTEXT_RESIDUAL_W:.2f} W，若这么小则 sleeper 可能有效，"
+        f"该结论需重测"
+    )
+    # 只有进程退出才能回到地板
+    assert C.CONTEXT_FLOOR_W < 50.0
+
+
+def test_closed_loop_model_matches_measurement() -> None:
+    """闭环实测必须与模型吻合（±15%），否则模型不能用。
+
+    这是论文 §7.1 承认的「未做端到端闭环部署」缺口的补丁：
+    模型不再只是从参数导出，而是与真跑的服务对过账。
+    """
+    import json
+
+    p = ROOT / "data/results/closed_loop_a800.json"
+    if not p.exists():
+        pytest.skip("缺少闭环凭据")
+    d = json.loads(p.read_text(encoding="utf-8"))
+    C_ = d["compression"]
+    H_sim = d["horizon_h"] * 3600.0
+    on_real = sum(c["real_s"] for c in d["cycle_detail"])
+    e_active = d["measured"]["E_active_J"]
+    tokens = d["tokens_served"]
+
+    floor = C.POWER_STATES_W["floor_W"]
+    e_idle = floor * max(H_sim - on_real, 0.0)
+    measured_jtok = (e_active + e_idle) / tokens
+
+    from eval.elasticity import interp, load_sweep
+    sweep = load_sweep(ROOT / "data/results/sweep_ext_a800.json")
+    pb = interp(sweep["points"], sweep["points"][-1]["batch"])
+    per_cycle = tokens / max(len(d["cycle_detail"]), 1)
+    t_cold = C.WAKE_TIERS["L0_fresh"]["T_s"]
+    e_cold = C.WAKE_TIERS["L0_fresh"]["E_extra_J"]
+    on_model = t_cold + per_cycle / pb["tok_per_s"]
+    spacing = 8193.0
+    model_jtok = (pb["load_W"] * on_model + e_cold
+                  + floor * max(spacing - on_model, 0.0)) / per_cycle
+
+    err = measured_jtok / model_jtok - 1
+    assert abs(err) < 0.15, (
+        f"闭环实测 {measured_jtok:.3f} J/token 与模型 {model_jtok:.3f} 相差 "
+        f"{err:+.1%}，超出 ±15%"
+    )
+
+
+def test_compression_projection_formula() -> None:
+    """压缩折算必须用 P_floor×(H_sim−ON_real)，不能用「实测待机×C」。
+
+    后者是第一版的写法，被闭环实测证否：两者相差 ON_real×(C−1)，
+    本配置下低估待机 1.48×。这条测试防止公式回退。
+    """
+    import json
+
+    p = ROOT / "data/results/closed_loop_a800.json"
+    if not p.exists():
+        pytest.skip("缺少闭环凭据")
+    d = json.loads(p.read_text(encoding="utf-8"))
+    C_ = d["compression"]
+    H_sim = d["horizon_h"] * 3600.0
+    on_real = sum(c["real_s"] for c in d["cycle_detail"])
+    e_idle_measured = d["measured"]["E_idle_J"]
+    e_active = d["measured"]["E_active_J"]
+    tokens = d["tokens_served"]
+    floor = C.POWER_STATES_W["floor_W"]
+
+    wrong = e_idle_measured * C_
+    right = floor * max(H_sim - on_real, 0.0)
+    assert right > wrong * 1.2, (
+        f"正确公式 {right:.0f} J 与错误公式 {wrong:.0f} J 应显著不同——"
+        f"若接近，说明该场景下压缩失真不大，本测试失去意义"
+    )
+    # 原始观测保留，更正块必须存在且注明口径
+    assert d["projected_corrected"]["formula"].startswith("E_idle = P_floor"), (
+        "更正块必须写明公式，否则读者无法判断用的是哪个口径"
+    )
+    assert d["projected_corrected"]["J_per_token"] == pytest.approx(
+        right / tokens + e_active / tokens, rel=1e-6)
+    assert d["projected"]["why_wrong"], "被证否的旧口径必须在产物里说明原因"
+
+
 def test_power_cap_is_queryable_but_not_settable() -> None:
     """功率封顶：接口可查询、不可设置。两次更正后的准确结论。
 

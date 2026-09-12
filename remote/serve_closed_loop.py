@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""闭环 scale-to-zero 服务：真实 worker 进程 + 真实功耗 + 真实碳轨迹。
+
+补上论文 §7.1 承认的缺口
+------------------------
+此前所有 scale-to-zero 结论都是**从实测参数导出的模型**，没有跑过真正的服务。
+本脚本跑真闭环：
+
+    · 控制器按 **真实 UK 碳轨迹**（压缩后的模拟时钟）决定何时开窗口
+    · 每个窗口 **spawn 一个真实的 worker 进程** 服务积压，服务完**退出**
+    · 全程用 nvidia-smi 采样 GPU 功耗
+    · 端到端算出 gCO2/token
+
+为什么 worker 必须退出
+----------------------
+`remote/measure_context_residual.py` 实测：CUDA 上下文本身值 **20.98 W**，
+`.to('cpu') + empty_cache() + gc + ipc_collect` 全部穷尽后，功率仍是 66.07 W，
+而进程退出后立刻回到 45.67 W。**σ→1 只能靠进程退出。**
+因此本脚本不做「常驻 sleeper」，每轮 worker 都是新进程、服务完即死。
+
+时间模型（关键，必须讲清楚）
+----------------------------
+模拟时钟 `t_sim` 以压缩因子 C 快于真实时钟。碳强度取自真实轨迹的 `t_sim` 位置。
+
+**压缩会按比例缩小待机能耗**：真实部署里机器在 H_sim 内一直待机，而压缩跑只经历
+H_real = H_sim/C 的真实时间，故测得的待机能耗小了 C 倍。因此本脚本同时给两套账：
+
+  (a) 实测：压缩跑里实际观测到的能量与碳
+  (b) 折算：把待机能耗乘以 C，得到 H_sim 真实部署的等效值；
+            活跃能量**不**缩放（同样的活已经干完了）
+
+(b) 是应引用的口径，(a) 是它的原始观测，两者都写入产物。
+
+策略
+----
+  always_on_duty  worker 每轮退出；**只要积压够一个满批就醒**（碳盲）
+  scale_to_zero   worker 每轮退出；**等到碳强度够低才醒**，或逼近截止期才醒
+  （always_on_immediate / B=1 在压缩下吞吐不够，无法真实跑，用实测 Δe 建模对照）
+
+用法
+----
+    python serve_closed_loop.py --policy scale_to_zero --horizon-h 24 \
+        --lam 4 --compression 180 --out .../closed_loop.json
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import statistics
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+TRACE = "/root/autodl-tmp/lever_audit/uk_2024_full.csv"
+MODEL = "/root/autodl-tmp/models/Qwen2.5-7B-Instruct"
+QUERY = ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"]
+TOKENS_PER_REQ = 128
+MAX_BATCH = 256
+J_PER_KWH = 3.6e6
+
+
+# ---------------------------------------------------------------------------
+# worker：一个真实的服务进程，服务完即退出
+# ---------------------------------------------------------------------------
+
+def worker(n_req: int, model: str) -> int:
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(model, trust_remote_code=True)
+    tok.padding_side = "left"
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    m = AutoModelForCausalLM.from_pretrained(
+        model, dtype=torch.bfloat16, device_map="cuda:0", trust_remote_code=True)
+    m.eval()
+    prompt = ("Explain in detail why the sky appears blue, covering Rayleigh "
+              "scattering and the solar spectrum. Be thorough.")
+    done = 0
+    while done < n_req:
+        b = min(MAX_BATCH, n_req - done)
+        enc = tok([prompt] * b, return_tensors="pt", padding=True).to("cuda:0")
+        n_in = int(enc["input_ids"].shape[1])
+        with torch.no_grad():
+            out = m.generate(**enc, max_new_tokens=TOKENS_PER_REQ, do_sample=False,
+                             pad_token_id=tok.pad_token_id)
+        done += b
+        del out, enc
+    torch.cuda.synchronize()
+    sys.stdout.write(f"@@WORKER@@{done}\n")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# 控制器
+# ---------------------------------------------------------------------------
+
+class Sampler:
+    def __init__(self, interval: float = 0.1):
+        self.interval = interval
+        self.samples: list[tuple[float, float]] = []
+        self._stop = threading.Event()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                v = float(subprocess.run(QUERY, capture_output=True, text=True,
+                                         timeout=5).stdout.strip().splitlines()[0])
+                self.samples.append((time.time(), v))
+            except Exception:
+                pass
+            time.sleep(self.interval)
+
+    def start(self):
+        self.samples.clear(); self._stop.clear()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+
+
+def load_trace(path: str) -> list[float]:
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        return [float(r["carbon_intensity_gco2_kwh"]) for r in csv.DictReader(fh)]
+
+
+def main() -> int:
+    if "--worker" in sys.argv:
+        i = sys.argv.index("--worker")
+        return worker(int(sys.argv[i + 1]), sys.argv[i + 2])
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--policy", choices=["always_on_duty", "scale_to_zero"],
+                    default="scale_to_zero")
+    ap.add_argument("--horizon-h", type=float, default=24.0)
+    ap.add_argument("--lam", type=float, default=4.0, help="模拟 token 到达率")
+    ap.add_argument("--compression", type=float, default=180.0)
+    ap.add_argument("--trace", default=TRACE)
+    ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--deadline-h", type=float, default=6.0, help="请求最大等待（模拟小时）")
+    ap.add_argument("--carbon-q", type=float, default=0.35,
+                    help="scale_to_zero 的碳强度分位阈值")
+    ap.add_argument("--out", default="/root/autodl-tmp/lever_audit/closed_loop.json")
+    args = ap.parse_args()
+
+    carbon = load_trace(args.trace)
+    c_lo = statistics.quantiles(carbon, n=100)[int(args.carbon_q * 100) - 1]
+    c_mean = statistics.fmean(carbon)
+    H_sim = args.horizon_h * 3600.0
+    C = args.compression
+    H_real = H_sim / C
+    DT_SIM = 1800.0
+
+    # 一个满批对应的请求数与 token 数
+    batch_tokens = MAX_BATCH * TOKENS_PER_REQ
+    deadline_sim = args.deadline_h * 3600.0
+
+    print("=" * 78)
+    print(f"闭环 scale-to-zero —— 策略 {args.policy}")
+    print("=" * 78)
+    print(f"  模拟视界 {args.horizon_h:.0f}h  λ={args.lam:.1f} tok/s  "
+          f"压缩 {C:.0f}×  → 真实时长 {H_real:.0f}s")
+    print(f"  真实到达率 {args.lam * C:.0f} tok/s；总 token "
+          f"{args.lam * H_sim:.0f}")
+    print(f"  碳轨迹 mean={c_mean:.1f}  阈值(q={args.carbon_q:.2f})={c_lo:.1f} gCO2/kWh")
+    print(f"  截止期 {args.deadline_h:.0f} 模拟小时；满批 {batch_tokens} token\n",
+          flush=True)
+
+    sampler = Sampler()
+    sampler.start()
+    t0 = time.time()
+    pending = 0.0
+    oldest_sim = 0.0
+    served = 0
+    cycles: list[dict] = []
+    timeline: list[dict] = []
+    last_sim = 0.0
+    last_log = -1e9
+
+    while True:
+        t_real = time.time() - t0
+        t_sim = t_real * C
+        if t_sim >= H_sim:
+            break
+        dt_sim = t_sim - last_sim
+        last_sim = t_sim
+        if pending <= 0:
+            oldest_sim = t_sim
+        pending += args.lam * dt_sim
+        idx = min(int(t_sim / DT_SIM), len(carbon) - 1)
+        c_now = carbon[idx]
+        age = t_sim - oldest_sim
+
+        if pending > 0 and t_sim - last_log >= H_sim / 40:
+            last_log = t_sim
+            timeline.append({"t_sim": t_sim, "carbon": c_now,
+                             "pending": pending, "age": age})
+
+        wake = False
+        if pending >= batch_tokens:
+            if args.policy == "always_on_duty":
+                wake = True
+            else:                       # scale_to_zero
+                wake = (c_now <= c_lo) or (age >= deadline_sim)
+        if wake:
+            n_req = int(pending // TOKENS_PER_REQ)
+            n_req = max(1, min(n_req, 4096))
+            w0 = time.time()
+            p = subprocess.run([sys.executable, __file__, "--worker", str(n_req),
+                                args.model], capture_output=True, text=True,
+                               timeout=1800)
+            w1 = time.time()
+            got = 0
+            for line in p.stdout.splitlines():
+                if line.startswith("@@WORKER@@"):
+                    got = int(line[len("@@WORKER@@"):])
+            if got == 0:
+                print(f"  [warn] worker 未产出: {p.stderr.strip()[-200:]}")
+            produced = got * TOKENS_PER_REQ
+            served += produced
+            pending = max(0.0, pending - produced)
+            sim_start = (w0 - t0) * C
+            sim_end = (w1 - t0) * C
+            cyc = {"cycle": len(cycles), "real_s": w1 - w0,
+                   "sim_start": sim_start, "sim_end": sim_end,
+                   "req": got, "tokens": produced,
+                   "carbon_at_wake": c_now, "pending_before": pending + produced,
+                   "age_before": age}
+            cycles.append(cyc)
+            print(f"  周期 {len(cycles):>2}: t_sim={sim_start / 3600:>5.2f}h  "
+                  f"c={c_now:>6.1f}  批 {got:>4} req / {produced:>7} tok  "
+                  f"真实 {w1 - w0:>5.2f}s  age={age / 3600:.2f}h", flush=True)
+        time.sleep(0.05)
+
+    sampler.stop()
+    time.sleep(0.5)
+
+    # ---- 账目 ----
+    samples = sampler.samples
+    if len(samples) < 2:
+        raise SystemExit("功率采样不足")
+    e_total = 0.0
+    e_idle = 0.0
+    carbon_raw = 0.0                 # 实测（压缩跑内）
+    active_s = 0.0
+    for (ta, pa), (tb, pb) in zip(samples, samples[1:]):
+        dt = tb - ta
+        p_mid = 0.5 * (pa + pb)
+        e = p_mid * dt
+        e_total += e
+        idx = min(int(((ta - t0) * C) / DT_SIM), len(carbon) - 1)
+        carbon_raw += e * carbon[idx] / J_PER_KWH
+        if p_mid < 60.0:             # 视为待机（无上下文）
+            e_idle += e
+        else:
+            active_s += dt
+    e_active = e_total - e_idle
+    tokens = served
+    on_real_s = sum(c["real_s"] for c in cycles)
+    floor_W = 45.67                       # 进程退出后的实测地板
+
+    # 折算到 H_sim 的真实部署。
+    #
+    # ⚠️ 这里不能用「实测待机能耗 × C」——那是第一版的写法，被闭环实测证否：
+    #   实测待机 × C = (H_sim/C − ON_real) × C = H_sim − ON_real×C
+    #   而真实部署是 H_sim − ON_real
+    #   两者差 ON_real×(C−1)，本配置下低估待机 1.48×。
+    # 根因：**压缩不改变真实的 ON 时长**（冷启动就是 11.55 秒），但它让同样长度的
+    # ON 覆盖 C 倍的模拟时间。所以 ON 时长**不该**被缩放，待机要按视界倒推。
+    h_sim = H_sim
+    e_idle_sim = floor_W * max(h_sim - on_real_s, 0.0)
+    e_sim = e_active + e_idle_sim
+    # 活跃碳：按活跃样本的碳强度加权；待机碳：真实部署里待机铺满整个视界 → 用均值
+    carbon_active = 0.0
+    for (ta, pa), (tb, pb) in zip(samples, samples[1:]):
+        dt = tb - ta
+        p_mid = 0.5 * (pa + pb)
+        if p_mid >= 60.0:
+            idx = min(int(((ta - t0) * C) / DT_SIM), len(carbon) - 1)
+            carbon_active += p_mid * dt * carbon[idx] / J_PER_KWH
+    carbon_sim = carbon_active + e_idle_sim * c_mean / J_PER_KWH
+    proj_note = ("待机按 P_floor × (H_sim − ON_real) 倒推；"
+                 "ON_real 不随压缩缩放（压缩不改变真实的冷启动时长）")
+
+    res = {
+        "policy": args.policy, "horizon_h": args.horizon_h, "lam": args.lam,
+        "compression": C, "real_s": time.time() - t0,
+        "tokens_served": tokens, "tokens_target": args.lam * H_sim,
+        "cycles": len(cycles), "cycle_detail": cycles, "timeline": timeline,
+        "carbon_mean": c_mean, "carbon_threshold": c_lo,
+        "measured": {                       # (a) 压缩跑内的真实观测
+            "E_total_J": e_total, "E_active_J": e_active, "E_idle_J": e_idle,
+            "active_s": active_s, "duty": active_s / max(time.time() - t0, 1e-9),
+            "gco2": carbon_raw,
+        },
+        "projected": {                      # (b) 折算到 H_sim 的真实部署
+            "E_total_J": e_sim, "E_active_J": e_active, "E_idle_J": e_idle_sim,
+            "gco2": carbon_sim, "on_real_s": on_real_s, "note": proj_note,
+        },
+    }
+    for k, v in (("measured", res["measured"]), ("projected", res["projected"])):
+        v["J_per_token"] = v["E_total_J"] / max(tokens, 1)
+        v["gco2_per_mtok"] = v["gco2"] / max(tokens, 1) * 1e6
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    print("\n" + "=" * 78)
+    print("结果")
+    print("=" * 78)
+    print(f"  服务 token {tokens} / 目标 {args.lam * H_sim:.0f}"
+          f"（{tokens / max(args.lam * H_sim, 1):.1%}）  窗口 {len(cycles)} 个")
+    print(f"  占空比 {res['measured']['duty']:.1%}（活跃 {active_s:.1f}s / "
+          f"{res['real_s']:.1f}s）")
+    print(f"\n  {'口径':<12}{'E_total J':>12}{'J/token':>11}{'gCO2':>11}"
+          f"{'gCO2/1Mtok':>13}")
+    print("  " + "-" * 59)
+    for name in ("measured", "projected"):
+        v = res[name]
+        print(f"  {name:<12}{v['E_total_J']:>12.1f}{v['J_per_token']:>11.4f}"
+              f"{v['gco2']:>11.4f}{v['gco2_per_mtok']:>13.2f}")
+    print(f"\n  折算口径的待机能耗 ×{C:.0f}（压缩按比例缩小了真实待机时长）")
+    print(f"[write] {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

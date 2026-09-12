@@ -104,13 +104,36 @@ WAKE = {"t_wake_s": 8.72, "extra_J": 107.3, "total_J": 530.6}
 # L2 sleeper —— 进程常驻、权重在主机 RAM、**不持 CUDA 上下文**
 P_WAKE_VARIANTS = ROOT / "data/results/coldstart_variants_a800.json"
 P_WAKE_FAST = ROOT / "data/results/fast_wake_a800.json"
+P_CTX_RESIDUAL = ROOT / "data/results/context_residual_a800.json"
 
 WAKE_TIERS = {
-    "L0_fresh": {"T_s": 11.55, "E_extra_J": 165.9, "retained": "无"},
-    "L1_inproc": {"T_s": 8.72, "E_extra_J": 107.3, "retained": "解释器 + import"},
+    "L0_fresh": {"T_s": 11.55, "E_extra_J": 165.9, "retained": "无",
+                 "standby_W": 45.7, "sigma_valid": True},
+    "L1_inproc": {"T_s": 8.72, "E_extra_J": 107.3, "retained": "解释器 + import",
+                  "standby_W": 45.7, "sigma_valid": True},
     "L2_sleeper": {"T_s": 2.54, "E_extra_J": 45.9,
-                   "retained": "解释器 + import + 权重在主机 RAM；不持 CUDA 上下文"},
+                   "retained": "解释器 + import + 权重在主机 RAM；**持有 CUDA 上下文**",
+                   "standby_W": 66.1, "sigma_valid": False},
 }
+
+# ⚠️ L2 sleeper 对 σ 框架**无效** —— 这是被测量推翻的一个设计假设。
+#
+# 设想：常驻进程把权重留主机 RAM、用 .to('cpu')+empty_cache() 释放显存、不销毁 CUDA
+# 上下文，从而让 GPU 回地板、唤醒只需 H2D（2.54 s）。
+#
+# 实测（remote/measure_context_residual.py，父进程连续采样、子进程分阶段操作）：
+#     无上下文        45.09 W    ← 地板
+#     仅建上下文      65.62 W    +20.53
+#     模型在显存      66.35 W    +21.26
+#     .to('cpu')+空缓存 66.07 W  +20.98
+#     穷尽进程内手段   66.07 W    +20.98   ← 无法回收
+#     进程退出后      45.67 W    +0.58    ← 回到地板
+#
+# **CUDA 上下文本身值 20.5 W，且无法在进程内释放。** 因此 sleeper 的待机功率是
+# 66 W 而非地板，σ = 活跃/(活跃+待机) 与常开无异 —— **它只是更快的常开，不是休眠**。
+# σ→1 必须靠**进程退出**：worker 服务完即退出，上下文随进程销毁。
+CONTEXT_RESIDUAL_W = 20.98
+CONTEXT_FLOOR_W = 45.67
 # 冷启动阶段分解（中位，见 remote/measure_coldstart_variants.py）
 COLDSTART_PHASES_S = {
     "weight_load": 5.35, "import_transformers": 2.68, "import_torch": 1.58,

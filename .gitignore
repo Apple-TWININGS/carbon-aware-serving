@@ -32,6 +32,8 @@ data_cache/
 !data/results/wake_cost_a800.json
 !data/results/consolidation_a800.json
 !data/results/coldstart_a800.json
+!data/results/context_residual_a800.json
+!data/results/closed_loop_a800.json
 !data/results/coldstart_variants_a800.json
 !data/results/fast_wake_a800.json
 !data/results/power_cap_a800.json

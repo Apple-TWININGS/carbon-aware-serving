@@ -1,0 +1,49 @@
+{
+ "floor_W": 45.09,
+ "phases": [
+  {
+   "phase": "1_no_context",
+   "n": 73,
+   "median_W": 45.09,
+   "min_W": 44.78
+  },
+  {
+   "phase": "2_context_only",
+   "n": 86,
+   "median_W": 65.62,
+   "min_W": 65.23
+  },
+  {
+   "phase": "3_model_on_gpu",
+   "n": 122,
+   "median_W": 66.35,
+   "min_W": 65.67
+  },
+  {
+   "phase": "4_to_cpu_empty_cache",
+   "n": 134,
+   "median_W": 66.07,
+   "min_W": 65.62
+  },
+  {
+   "phase": "5_exhaust",
+   "n": 82,
+   "median_W": 66.07,
+   "min_W": 65.67
+  },
+  {
+   "phase": "6_exit",
+   "n": 7,
+   "median_W": 66.18,
+   "min_W": 65.99
+  },
+  {
+   "phase": "7_after_exit",
+   "n": 71,
+   "median_W": 45.67,
+   "min_W": 45.46
+  }
+ ],
+ "residual_W": 20.97999999999999,
+ "after_exit_delta_W": 0.5799999999999983
+}

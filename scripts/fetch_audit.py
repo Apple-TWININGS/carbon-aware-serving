@@ -30,6 +30,10 @@ FILES = [
      "data/results/power_cap_a800.json"),
     ("/root/autodl-tmp/lever_audit/capability_probe.json",
      "data/results/capability_probe_a800.json"),
+    ("/root/autodl-tmp/lever_audit/context_residual.json",
+     "data/results/context_residual_a800.json"),
+    ("/root/autodl-tmp/lever_audit/closed_loop.json",
+     "data/results/closed_loop_a800.json"),
 ]
 
 ROOT = Path(__file__).resolve().parents[1]

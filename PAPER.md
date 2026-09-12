@@ -672,15 +672,76 @@ breakeven in closed form); the engineering is in making the OFF state real.
   probe shows `/sys/power/state` is writable, but it is the *shared kernel's* host power
   state — writing it would suspend the host and sever the session, so we do not. A real
   σ→1 deployment must add instance scheduling and container start on top of our figures.
-- **The sleeper tier's host-side cost is unmeasured.** Holding 15 GB of weights in host RAM
-  consumes host power that `nvidia-smi` does not report, so our L2 energy figure is GPU-only
-  and understates the true cost. The GPU-side claim — that the accelerator can sit at its
-  floor between windows — is unaffected.
+- **The sleeper tier does not work.** We proposed a resident process holding weights in host
+  RAM and releasing the GPU, and measured it: the CUDA context alone costs **20.98 W** and
+  cannot be reclaimed in-process (`empty_cache`, `gc.collect`, `ipc_collect` all fail), so
+  such a process idles at 66 W — a faster always-on, not a sleep. **σ→1 requires process
+  exit.** We report the hypothesis together with its refutation, because the refutation is
+  what constrains the design.
 - **The carbon trace is 30-minute resolution.** Below D = 30 min, c* is identically the
   mean, so we cannot resolve a timing benefit in that regime. Reporting "no benefit" there
   is a statement about our data's resolution, not about physics.
-- **No closed-loop deployment.** T_cold and E_cold are measured and the window schedule is
-  derived from them, but we did not run a live scale-to-zero server.
+- **The closed loop validates the duty cycle, not scale-to-zero.** §7.2 runs a live service
+  — real worker processes spawned and killed against the real carbon trace, with real power
+  sampling — and the model matches measurement to +4.6%. But a container cannot release the
+  *instance*, only destroy the CUDA context, so what is validated is the duty-cycle channel
+  (standby 45.67 W). True scale-to-zero (standby → 0) remains an extrapolation. The gap is
+  narrower than before: the standby half is now measured, and only the final
+  "instance released ⇒ standby is zero" step is not.
+
+---
+
+### 7.2 Closed-loop validation
+
+Everything above derives scale-to-zero from measured parameters. To close the gap we ran
+the service for real: a controller that reads the real UK trace on a compressed clock, and
+a worker **process** that is spawned per ON window and exits after serving — the only way
+to return the GPU to its floor, per the measurement above.
+
+One 12-simulated-hour run at 240× compression (185 s real, 5 windows):
+
+| Quantity | Value |
+|---|---|
+| tokens served | 163,840 / 172,800 target (94.8%) |
+| **carbon intensity at each wake** | **66 / 57 / 60 / 48 / 71 gCO₂/kWh** |
+| trace mean / policy threshold | 125.1 / 89.0 gCO₂/kWh |
+| window spacing | 2.28 simulated hours |
+| total real ON time | 68.6 s |
+
+**The carbon-aware policy works in a live loop**: all five wake-ups landed far below the
+mean intensity.
+
+The closed loop also caught an error in our own projection formula. We had scaled measured
+standby energy by the compression factor. That is wrong:
+
+```
+wrong:  E_idle = E_idle_measured × C = (H_sim/C − ON_real) × C = H_sim − ON_real × C
+right:  E_idle = P_floor × (H_sim − ON_real)
+```
+
+They differ by ON_real × (C−1) — a **1.48× underestimate** of standby here
+(301.52 vs 444.97 gCO₂/1Mtok). The root cause is that **compression does not shrink the
+real ON duration** (a cold start is 11.55 s regardless), so ON must not be scaled; standby
+must be derived from the horizon instead.
+
+With that corrected, model and measurement agree:
+
+| Basis | J/token | gCO₂/1Mtok |
+|---|---|---|
+| closed loop, inside the compressed run | 0.0896 | 1.54 |
+| projected, original formula (refuted) | 8.7019 | 301.52 |
+| **projected, corrected** | **12.8292** | **444.97** |
+| **model** | **12.2636** | — |
+
+**Measured/model = 1.046 (+4.6%).** The duty-cycle model passes closed-loop validation.
+
+What the loop *cannot* validate is scale-to-zero itself, because the container can destroy
+a CUDA context but not release an instance:
+
+| Basis | J/token | gCO₂/1Mtok | status |
+|---|---|---|---|
+| duty cycle | 12.8292 | 444.97 | **measured** |
+| scale-to-zero (standby → 0) | 0.0535 | 0.94 | **extrapolated** |
 
 ---
 
