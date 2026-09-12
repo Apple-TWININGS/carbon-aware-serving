@@ -107,8 +107,47 @@ def test_throughput_penalty_is_the_claimed_value() -> None:
 
 
 def test_artifacts_exist() -> None:
-    for p in (C.P_TRACE, C.P_SWEEP, C.P_STATES, C.P_WAKE, C.P_CURVE):
+    for p in (C.P_TRACE, C.P_SWEEP, C.P_STATES, C.P_WAKE, C.P_CONS, C.P_CURVE):
         assert p.exists(), f"缺少产物 {p.relative_to(ROOT)}（复现凭据必须入库）"
+
+
+def test_idle_baseline_is_per_gpu_not_per_model() -> None:
+    """Consolidation 通道的全部前提：空闲基线是每卡的。
+
+    idle_sharing()[K] = P_idle(K) / (K · P_idle(1))：
+      1.0  = 空闲随模型数线性增长（不共享，consolidation 无收益）
+      1/K  = 空闲完全共享（每租户空闲成本摊薄为 1/K）
+
+    实测应贴近 1/K 而远离 1.0。
+    """
+    share = C.idle_sharing()
+    assert 1 in share
+    assert share[1] == pytest.approx(1.0, abs=1e-9)
+    for K, ratio in share.items():
+        if K == 1:
+            continue
+        ideal = 1.0 / K                      # 完全共享
+        assert ratio < ideal * 1.15, (
+            f"K={K}：共享比 {ratio:.4f} 明显高于完全共享的 {ideal:.4f}，"
+            f"说明空闲在模型间有额外开销"
+        )
+        assert ratio < 0.75, (
+            f"K={K}：共享比 {ratio:.4f} 接近 1，说明空闲基本不共享"
+        )
+
+
+def test_consolidation_idle_growth_is_small() -> None:
+    """K 从 1 到最大值，空闲功率增长应远小于线性。"""
+    c = C.load_consolidation()
+    kmax = max(c["idle_W"])
+    growth = c["idle_W"][kmax] / c["idle_W"][1]
+    assert growth < 1.30, f"K={kmax} 的空闲功率是 K=1 的 {growth:.2f} 倍，过高"
+    # 显存必须是线性的（证明模型确实都加载了，不是测量假象）
+    mem_growth = c["mem_MiB"][kmax] / c["mem_MiB"][1]
+    assert mem_growth == pytest.approx(kmax, rel=0.15), (
+        f"显存应随 K 线性增长，实测 {mem_growth:.2f}×（K={kmax}）——"
+        f"若显存没涨，说明模型没有真的常驻，空闲共享的结论不成立"
+    )
 
 
 def test_carbon_trace_summary_matches_file() -> None:

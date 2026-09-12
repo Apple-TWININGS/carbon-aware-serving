@@ -30,6 +30,7 @@ data_cache/
 !data/results/sweep_ext_a800.json
 !data/results/power_states_a800.json
 !data/results/wake_cost_a800.json
+!data/results/consolidation_a800.json
 !data/results/flexibility_curve.csv
 !data/results/elasticity_batch.csv
 

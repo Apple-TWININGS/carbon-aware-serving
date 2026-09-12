@@ -216,7 +216,81 @@ prefill 占比（28 → 1259 字符，45× 差异）只带来 12.9% 变化；dec
 
 ---
 
-## D. 这对已有工作意味着什么
+## D. Consolidation 通道：空闲基线是每卡的
+
+前面三节都在「单租户、λ 外生」的框架内。但 C.5 已经指出：**唯一能直接削减空闲基线的
+是提高 λ**。最现实的手段是 consolidation——把 K 个租户合并到一张卡上。
+
+### D.1 前提：空闲功率是否随模型数线性增长？
+
+`remote/measure_consolidation.py` 在同一张卡上依次加载 K 个 Qwen2.5-7B-Instruct 并静置：
+
+| K | P_idle | 相对 K=1 | 每租户空闲 | 显存 |
+|---|---|---|---|---|
+| 0（无 CUDA 上下文） | 44.65 W | — | — | 0 MiB |
+| 1 | **66.79 W** | +0.00 | 66.79 W | 14 953 MiB |
+| 2 | 67.42 W | +0.63 | 33.71 W | 29 891 MiB |
+| 4 | **70.36 W** | **+3.57** | **17.59 W** | 58 813 MiB |
+
+**K 从 1 到 4，空闲功率只涨 5.3%，而显存严格线性增长（14 953 → 58 813 MiB，
+正好 4×）。** 显存的线性增长证明模型确实都常驻了，因此这不是测量假象。
+
+若空闲随 K 线性增长，K=4 应是 267.16 W。实测 70.36 W。
+
+> **空闲基线是每卡的，不是每模型的。** 每租户空闲成本随 K 摊薄为 1/K。
+
+### D.2 但收益不在吞吐
+
+实测共驻时的**聚合吞吐**（每张子批次大小相同）：
+
+| batch | K=1 | K=2 | K=4 | K=2/K=1 | K=4/K=1 |
+|---|---|---|---|---|---|
+| 1 | 46.7 | 47.2 | 46.6 | 1.010 | 0.998 |
+| 16 | 755.7 | 720.1 | 740.3 | 0.953 | 0.980 |
+| 64 | 2826.3 | 2808.4 | 2859.5 | 0.994 | 1.012 |
+
+比值 ≈ 1.00：**聚合吞吐不随常驻模型数变化**。这是**预期**，不是缺陷——单卡在 K=1
+时已被 batch 打满，共驻无法凭空增加算力。
+
+所以必须把话说准：**consolidation 的收益不在吞吐，在空闲摊销。** 把上表读成
+「共驻有 50% 损失」是错的（那是除以 K 造出来的假象，本仓库早期版本正是这么读的）。
+
+### D.3 每租户每 token 能量
+
+每租户 λ=4 tok/s、延迟预算 15 s：
+
+| K | K 张卡并联 J/token | 一张卡 consolidation J/token | 节省 |
+|---|---|---|---|
+| 1 | 16.7396 | 16.7396 | 0.0% |
+| 2 | 16.7396 | 8.4619 | **49.4%** |
+| 4 | 16.7396 | 4.4314 | **73.5%** |
+| 8（外推） | 16.7396 | 2.3437 | 86.0% |
+
+K>4 时 P_idle 按线性外推，已在输出中标注。
+
+### D.4 四通道汇总（每租户 λ=4 tok/s）
+
+| 通道 | 机制 | 节省 |
+|---|---|---|
+| **consolidation** | 空闲摊薄 1/K（K=4） | **73.5%** |
+| duty cycle | P_idle → P_floor | 29.6% |
+| batch | 压缩活跃时长 | 12.2% |
+| temporal shifting | 选择低碳时段 | 35.0%（仅 c\* 的理论空间，实际兑现 ≈0.1 pp） |
+
+**三者作用在不同项上，部分可叠加**：consolidated 的卡仍然可以休眠；batch 仍然压缩
+活跃时长。而时间选择只乘在 Δe 上，在低流量下几乎不兑现（见 §C.4）。
+
+### D.5 边界
+
+- consolidation 要求工作负载**可合并**（同一模型的多租户，或支持多模型共驻的
+  服务框架），且租户间可接受共享卡的干扰。
+- 它**不帮助单租户**——单租户的 λ 由自己的流量决定，没有可摊薄的对象。
+- 实测上限 K=4（显存约束：4 × 15 GB = 59 GB / 80 GB）。更大的 K 未测。
+- 共驻的干扰只在吞吐上验证（无损失）；**未测**尾延迟（p99）与显存带宽敏感型负载。
+
+---
+
+## E. 这对已有工作意味着什么
 
 1. **纯仿真研究难以发现这一点。** 仿真通常直接给「每次推理的能量」，不含空闲基线，
    于是 batch / 调度杠杆在仿真里显得很大。本实验用的是真实功率计（nvidia-smi）
@@ -229,20 +303,23 @@ prefill 占比（28 → 1259 字符，45× 差异）只带来 12.9% 变化；dec
 
 ---
 
-## E. 复现
+## F. 复现
 
 ```bash
 # 远端（A800 实例）
-python scripts/remote_run.py remote/lever_audit_ext.py    /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/lever_audit_ext.py     /root/autodl-tmp/lever_audit
 python scripts/remote_run.py remote/measure_power_states.py /root/autodl-tmp/lever_audit
-python scripts/remote_run.py remote/measure_wake_cost.py  /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_wake_cost.py    /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/measure_consolidation.py /root/autodl-tmp/lever_audit
 python scripts/fetch_audit.py                      # 取回 data/results/*_a800.json
 
 # 本地分析
+python eval/canonical.py                           # 单一事实来源（先看这个）
 python eval/lever_summary.py                       # A：杠杆裁决
-python eval/elasticity.py --sweep data/results/sweep_ext_a800.json
 python eval/flexibility_curve.py                   # C：核心曲线
+python eval/consolidation.py                       # D：多租户空闲共享
 python eval/plot_levers.py                         # 出图 figures/fig{1,2}_*.png
+python -m pytest tests/ -q                         # 52 项，含口径与文档数字守卫
 ```
 
 ### 模型的适用边界（如实标注）

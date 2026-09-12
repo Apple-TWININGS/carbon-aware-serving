@@ -37,6 +37,7 @@ P_TRACE = ROOT / "data/carbon/uk_2024_full.csv"
 P_SWEEP = ROOT / "data/results/sweep_ext_a800.json"
 P_STATES = ROOT / "data/results/power_states_a800.json"
 P_WAKE = ROOT / "data/results/wake_cost_a800.json"
+P_CONS = ROOT / "data/results/consolidation_a800.json"
 P_CURVE = ROOT / "data/results/flexibility_curve.csv"
 
 P_FULL_LOG = ROOT / "casb-real/power_log_load.csv"
@@ -140,6 +141,29 @@ def load_curve() -> list[dict]:
     """灵活性–碳曲线（B 部分）。"""
     with P_CURVE.open(encoding="utf-8", newline="") as fh:
         return list(csv.DictReader(fh))
+
+
+def load_consolidation() -> dict:
+    """Consolidation 测量：K 个模型常驻时的空闲功率与共驻吞吐。
+
+    关键结论：空闲基线是**每卡**的。K 从 1 到 4，空闲功率只涨 5.3%，
+    而显存线性增长。因此每租户空闲成本随 K 摊薄为 1/K。
+    """
+    d = json.loads(P_CONS.read_text(encoding="utf-8"))
+    idle = {r["K"]: r["power_W"] for r in d["rows"] if r["kind"] == "idle"}
+    mem = {r["K"]: r["mem_MiB"] for r in d["rows"] if r["kind"] == "idle"}
+    return {"pre_load_W": d["pre_load_idle_W"], "idle_W": idle, "mem_MiB": mem,
+            "serve": [r for r in d["rows"] if r["kind"] == "serve"]}
+
+
+def idle_sharing() -> dict:
+    """空闲共享度：P_idle(K) 相对 K×P_idle(1) 的比值。
+
+    1.0 表示完全线性（空闲不共享）；≈1/K 表示完全共享。
+    """
+    c = load_consolidation()
+    base = c["idle_W"][1]
+    return {K: c["idle_W"][K] / (base * K) for K in sorted(c["idle_W"])}
 
 
 def lever_ranges() -> dict:

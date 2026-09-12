@@ -117,6 +117,24 @@ def section_flexibility() -> None:
     print("  来源: eval/flexibility_curve.py, data/results/flexibility_curve.csv")
 
 
+def section_consolidation() -> None:
+    hr("C. Consolidation 通道：空闲基线能否被多租户共享")
+    c = C.load_consolidation()
+    print(f"  {'K':>4}{'P_idle W':>11}{'相对K=1':>10}{'每租户 W':>11}{'显存 MiB':>11}")
+    base = c["idle_W"][1]
+    for k in sorted(c["idle_W"]):
+        p = c["idle_W"][k]
+        print(f"  {k:>4}{p:>11.2f}{p - base:>+10.2f}{p / k:>11.2f}"
+              f"{c['mem_MiB'][k]:>11.0f}")
+    kmax = max(c["idle_W"])
+    print(f"\n  若空闲随 K 线性增长，K={kmax} 应为 {base * kmax:.2f} W；"
+          f"实测 {c['idle_W'][kmax]:.2f} W")
+    print(f"  → **空闲基线是每卡的，不是每模型的**；每租户成本摊薄为 1/K。")
+    print(f"  同时实测：聚合吞吐不随 K 增长（单卡在 K=1 时已被 batch 打满），")
+    print(f"  因此 consolidation 的收益**不在吞吐，在空闲摊销**。")
+    print(f"  来源: eval/consolidation.py, remote/measure_consolidation.py")
+
+
 def section_superseded() -> None:
     hr("被取代的旧值（保留以备审计；**不得再作为结论引用**）")
     for k, v in C.SUPERSEDED.items():
@@ -143,7 +161,7 @@ def section_limits() -> None:
     print("        full 质量基线 / 杠杆扫描 / 功率态 / 唤醒代价")
     print("  模型简化: 延迟用**静态批**模型（非同 continuous batching，故延迟被高估）；")
     print("            λ 为外生常量（单租户单实例）；占空比假设请求可缓冲")
-    print("  待测: France/RTE 碳（需凭据）；consolidation 通道的实验")
+    print("  待测: France/RTE 碳（需凭据）；K>4 的 consolidation（当前 K=4 为实测上限）")
 
 
 def main() -> int:
@@ -158,6 +176,7 @@ def main() -> int:
         section_states()
         section_levers()
         section_flexibility()
+        section_consolidation()
         section_superseded()
         section_retracted()
     section_limits()

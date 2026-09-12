@@ -1,0 +1,114 @@
+{
+ "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+ "pre_load_idle_W": 44.651803278688526,
+ "rows": [
+  {
+   "K": 1,
+   "kind": "idle",
+   "power_W": 66.78983870967743,
+   "mem_MiB": 14953.0
+  },
+  {
+   "K": 1,
+   "kind": "serve",
+   "batch": 1,
+   "tok_per_s": 46.66012561067194,
+   "load_W": 186.1749523809524,
+   "mem_MiB": 15078.0,
+   "elapsed_s": 2.74339759349823,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 1,
+   "kind": "serve",
+   "batch": 16,
+   "tok_per_s": 755.7120602860532,
+   "load_W": 192.20535714285717,
+   "mem_MiB": 15309.0,
+   "elapsed_s": 2.7100764513015747,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 1,
+   "kind": "serve",
+   "batch": 64,
+   "tok_per_s": 2826.3098547007467,
+   "load_W": 220.07354838709676,
+   "mem_MiB": 15951.0,
+   "elapsed_s": 2.8985462188720703,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 2,
+   "kind": "idle",
+   "power_W": 67.41552845528456,
+   "mem_MiB": 29891.0
+  },
+  {
+   "K": 2,
+   "kind": "serve",
+   "batch": 1,
+   "tok_per_s": 47.199145630415316,
+   "load_W": 184.6276388888889,
+   "mem_MiB": 29891.0,
+   "elapsed_s": 5.423856019973755,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 2,
+   "kind": "serve",
+   "batch": 16,
+   "tok_per_s": 720.0740718867708,
+   "load_W": 193.6844649122807,
+   "mem_MiB": 29891.0,
+   "elapsed_s": 5.68830406665802,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 2,
+   "kind": "serve",
+   "batch": 64,
+   "tok_per_s": 2808.4288865698195,
+   "load_W": 228.9712061403509,
+   "mem_MiB": 30593.0,
+   "elapsed_s": 5.835835695266724,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 4,
+   "kind": "idle",
+   "power_W": 70.35798387096774,
+   "mem_MiB": 58813.0
+  },
+  {
+   "K": 4,
+   "kind": "serve",
+   "batch": 1,
+   "tok_per_s": 46.61821763133349,
+   "load_W": 187.46245370370372,
+   "mem_MiB": 58813.0,
+   "elapsed_s": 10.983163952827454,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 4,
+   "kind": "serve",
+   "batch": 16,
+   "tok_per_s": 740.2800988299268,
+   "load_W": 201.00716162300512,
+   "mem_MiB": 58947.0,
+   "elapsed_s": 11.066453218460083,
+   "loaded_frac": 1.0
+  },
+  {
+   "K": 4,
+   "kind": "serve",
+   "batch": 64,
+   "tok_per_s": 2859.514894190937,
+   "load_W": 236.24494857706398,
+   "mem_MiB": 59725.0,
+   "elapsed_s": 11.460248589515686,
+   "loaded_frac": 1.0
+  }
+ ]
+}
