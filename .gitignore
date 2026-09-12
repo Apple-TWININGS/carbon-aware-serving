@@ -21,8 +21,17 @@ dist/
 # --- 数据：目录级忽略 + 白名单放行 measurements ------------------------------
 # 原始下载（不可复现的外部数据，如 CAMELS、Elexon 原始导出）和派生结果：忽略
 data/raw/
-data/results/
+# 注意：这里必须用 `data/results/*` 而不是 `data/results/`。git 规定「父目录被排除时
+# 无法重新包含其中文件」，若写成目录级排除，下面 lever audit 的凭据白名单会全部失效。
+data/results/*
 data_cache/
+
+# lever audit 复现凭据（A800 实测）：论文 A/B 两部分的全部原始数字，必须入库
+!data/results/sweep_ext_a800.json
+!data/results/power_states_a800.json
+!data/results/wake_cost_a800.json
+!data/results/flexibility_curve.csv
+!data/results/elasticity_batch.csv
 
 # 但 measurements/ 下的复现凭证（power_log.csv / carbon_trace.csv / MANIFEST.json）
 # 必须入库。显式放行 e2e_smoke 和 carbon_intensity，防止后续有人加 `*.csv` 一刀切时误伤。

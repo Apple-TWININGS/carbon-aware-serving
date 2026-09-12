@@ -1,0 +1,75 @@
+{
+ "states": {
+  "S_process_start": {
+   "n": 29,
+   "power_W_median": 48.53,
+   "power_W_min": 48.03,
+   "sm_mhz_median": 210.0,
+   "sm_mhz_min": 210.0,
+   "mem_mhz_median": 1512.0,
+   "mem_mhz_min": 1512.0,
+   "temp_C_median": 43.0,
+   "temp_C_min": 43.0,
+   "util_pct_median": 0.0,
+   "util_pct_min": 0.0
+  },
+  "S_context": {
+   "n": 72,
+   "power_W_median": 69.995,
+   "power_W_min": 69.41,
+   "sm_mhz_median": 1410.0,
+   "sm_mhz_min": 1410.0,
+   "mem_mhz_median": 1512.0,
+   "mem_mhz_min": 1512.0,
+   "temp_C_median": 42.0,
+   "temp_C_min": 41.0,
+   "util_pct_median": 0.0,
+   "util_pct_min": 0.0
+  },
+  "S_loaded": {
+   "n": 71,
+   "power_W_median": 68.98,
+   "power_W_min": 67.75,
+   "sm_mhz_median": 1410.0,
+   "sm_mhz_min": 1410.0,
+   "mem_mhz_median": 1512.0,
+   "mem_mhz_min": 1512.0,
+   "temp_C_median": 39.0,
+   "temp_C_min": 39.0,
+   "util_pct_median": 0.0,
+   "util_pct_min": 0.0
+  },
+  "S_empty": {
+   "n": 72,
+   "power_W_median": 67.16499999999999,
+   "power_W_min": 66.76,
+   "sm_mhz_median": 1410.0,
+   "sm_mhz_min": 1410.0,
+   "mem_mhz_median": 1512.0,
+   "mem_mhz_min": 1512.0,
+   "temp_C_median": 38.0,
+   "temp_C_min": 38.0,
+   "util_pct_median": 0.0,
+   "util_pct_min": 0.0
+  },
+  "S_long_idle": {
+   "n": 216,
+   "power_W_median": 66.65,
+   "power_W_min": 65.74,
+   "sm_mhz_median": 1410.0,
+   "sm_mhz_min": 1410.0,
+   "mem_mhz_median": 1512.0,
+   "mem_mhz_min": 1512.0,
+   "temp_C_median": 37.0,
+   "temp_C_min": 36.0,
+   "util_pct_median": 0.0,
+   "util_pct_min": 0.0
+  }
+ },
+ "power_limit": {
+  "Default Power Limit": "N/A",
+  "Min Power Limit": "N/A",
+  "Max Power Limit": "N/A"
+ },
+ "pl_attempt": "parse fail: could not convert string to float: 'N/A'"
+}

@@ -1,0 +1,20 @@
+{
+ "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+ "phases_s": {
+  "t_context": 2.5634231567382812,
+  "t_tokenizer": 4.900131464004517,
+  "t_model": 8.281957387924194,
+  "t_first_token": 8.723414897918701
+ },
+ "deltas_s": {
+  "t_start→t_context": 2.5634231567382812,
+  "t_context→t_tokenizer": 2.3367083072662354,
+  "t_tokenizer→t_model": 3.3818259239196777,
+  "t_model→t_first_token": 0.44145750999450684
+ },
+ "t_wake_s": 8.723414897918701,
+ "energy_total_J": 530.6322303915024,
+ "energy_extra_over_floor_J": 107.28490539550779,
+ "floor_W": 48.53,
+ "mean_power_during_wake_W": 60.82849854110512
+}
