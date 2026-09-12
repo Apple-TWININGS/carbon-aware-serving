@@ -279,6 +279,43 @@ def test_compression_projection_formula() -> None:
     assert d["projected"]["why_wrong"], "被证否的旧口径必须在产物里说明原因"
 
 
+def test_remote_floor_matches_canonical() -> None:
+    """远端脚本里的地板常量必须与 canonical 一致。
+
+    远端的 serve_closed_loop.py 无法 import 本地 canonical，只能写常量。
+    这类"远程副本"正是本仓库反复漂移的来源：脚本曾写 45.67 而 canonical 写 48.53，
+    闭环折算相差 24.9 gCO2/1Mtok。用文本比对把两者钉在一起。
+    """
+    import re
+
+    src = (ROOT / "remote/serve_closed_loop.py").read_text(encoding="utf-8")
+    m = re.search(r"^\s*floor_W = ([\d.]+)", src, re.MULTILINE)
+    assert m, "serve_closed_loop.py 里找不到 floor_W 常量定义"
+    assert float(m.group(1)) == pytest.approx(C.POWER_STATES_W["floor_W"], abs=1e-6), (
+        f"远端 floor_W = {m.group(1)}，canonical = "
+        f"{C.POWER_STATES_W['floor_W']}——两者必须一致"
+    )
+
+
+def test_closed_loop_constants_match_artifacts() -> None:
+    """canonical 的闭环常量必须与两个凭据文件一致（防止手抄漂移）。"""
+    import json
+
+    a = ROOT / "data/results/cl_duty_a800.json"
+    b = ROOT / "data/results/cl_stz_a800.json"
+    if not (a.exists() and b.exists()):
+        pytest.skip("缺少闭环对照凭据")
+    for key, path in (("always_on_duty", a), ("scale_to_zero", b)):
+        d = json.loads(path.read_text(encoding="utf-8"))
+        want = C.CLOSED_LOOP[key]
+        assert len(d["cycle_detail"]) == want["cycles"], f"{key} 窗口数不符"
+        assert d["tokens_served"] == want["tokens"], f"{key} token 数不符"
+        got = [round(c["carbon_at_wake"]) for c in d["cycle_detail"]]
+        assert got == want["wake_carbon"], f"{key} 唤醒碳强度不符：{got}"
+        assert d["projected"]["gco2_per_mtok"] == pytest.approx(
+            want["gco2_per_mtok"], abs=0.5), f"{key} gCO2/1Mtok 不符"
+
+
 def test_closed_loop_policies_actually_differ() -> None:
     """两个策略必须跑出**不同**的结果——否则对照没有判别力。
 

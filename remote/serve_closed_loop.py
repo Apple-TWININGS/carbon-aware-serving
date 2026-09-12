@@ -298,7 +298,11 @@ def main() -> int:
     e_active = e_total - e_idle
     tokens = served
     on_real_s = sum(c["real_s"] for c in cycles)
-    floor_W = 45.67                       # 进程退出后的实测地板
+    # 地板值必须与 eval/canonical.py 的 POWER_STATES_W["floor_W"] 一致。
+    # 本脚本在远端跑，无法 import 本地 canonical，故只能写常量——
+    # 由 tests/test_canonical.py::test_remote_floor_matches_canonical 守卫两者一致。
+    # 此前这里写 45.67 而 canonical 写 48.53，闭环折算相差 24.9 gCO2/1Mtok。
+    floor_W = 45.67
 
     # 折算到 H_sim 的真实部署。
     #

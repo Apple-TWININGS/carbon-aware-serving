@@ -85,12 +85,20 @@ BRIDGE_ENERGY_PENALTY = ENERGY_PER_TOKEN_J["bridge"] / ENERGY_PER_TOKEN_J["full"
 # ---------------------------------------------------------------------------
 
 POWER_STATES_W = {
-    "floor_W": 48.53,
+    # 无 CUDA 上下文的地板。两次测量给出不同值，取更近、且与闭环直接可比的那次：
+    #   measure_context_residual.py（父进程采样、子进程退出）: 45.09 / 45.67 W
+    #   measure_power_states.py  S_process_start            : 48.53 W
+    # ⚠️ 两者曾同时存在于仓库里（脚本硬编码 45.67、canonical 写 48.53），
+    # 导致闭环折算差 24.9 gCO2/1Mtok，被 test_closed_loop_constants_match_artifacts 抓到。
+    # 现统一为进程退出后的实测值，旧值另存 FLOOR_ALT_W 并注明来源。
+    "floor_W": 45.67,
     "idle_context_W": 70.00,
     "idle_serving_W": 68.98,
     "idle_empty_cache_W": 67.16,
     "idle_prectx_W": 45.18,
 }
+FLOOR_ALT_W = {"value": 48.53, "source": "measure_power_states.py S_process_start",
+               "why_not_used": "与闭环不可直接比较（不同测量会话），且偏高 2.86 W"}
 WAKE = {"t_wake_s": 8.72, "extra_J": 107.3, "total_J": 530.6}
 
 # 唤醒代价的三个层级（见 eval/wake_tiers.py）。
@@ -134,6 +142,28 @@ WAKE_TIERS = {
 # σ→1 必须靠**进程退出**：worker 服务完即退出，上下文随进程销毁。
 CONTEXT_RESIDUAL_W = 20.98
 CONTEXT_FLOOR_W = 45.67
+
+# 闭环实测（remote/serve_closed_loop.py，见 LEVER_AUDIT §E.6）
+#
+# 有判别力的轨迹窗口：偏移 1999h 的 12 模拟小时，λ=4 tok/s，跑到队列排空。
+# 两个策略的唤醒序列**不同**（否则对照无判别力，见 tests/test_canonical.py）。
+CLOSED_LOOP = {
+    "trace_offset_h": 1999, "horizon_h": 12, "lam": 4.0, "compression": 240.0,
+    "carbon_mean": 119.1, "carbon_threshold": 85.0,
+    "always_on_duty": {
+        "cycles": 5, "tokens": 163840, "wake_carbon": [44, 45, 65, 151, 202],
+        "weighted_wake_carbon": 101.4, "J_per_token": 12.0774,
+        "gco2_per_mtok": 399.25,
+    },
+    "scale_to_zero": {
+        "cycles": 4, "tokens": 172672, "wake_carbon": [44, 45, 65, 204],
+        "weighted_wake_carbon": 117.1, "J_per_token": 11.4623,
+        "gco2_per_mtok": 379.05,
+    },
+    # 如实记录的负结果：碳感知在**碳强度**上未取胜（+15.5%），
+    # 5.1% 的总账优势来自服务了更多 token 从而摊薄待机。
+    "carbon_aware_wins_on_carbon": False,
+}
 # 冷启动阶段分解（中位，见 remote/measure_coldstart_variants.py）
 COLDSTART_PHASES_S = {
     "weight_load": 5.35, "import_transformers": 2.68, "import_torch": 1.58,
