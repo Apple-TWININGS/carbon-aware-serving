@@ -164,6 +164,43 @@ CLOSED_LOOP = {
     # 5.1% 的总账优势来自服务了更多 token 从而摊薄待机。
     "carbon_aware_wins_on_carbon": False,
 }
+
+# 截止期扫描（remote/sweep_deadlines.py，见 LEVER_AUDIT §E.7）
+#
+# 同一轨迹窗口（偏移 746h，6 模拟小时，λ=4，满批 32768 token）扫 D。
+# 两个反直觉结果：
+#   1. **碳选择与总碳反向**：D 越小，token 加权唤醒碳强度越低（−17.7% @ D=0.5h），
+#      但总 gCO2/1Mtok 更差（436.26 vs 387.10）——短 D 意味着频繁小批，冷启动摊不回来。
+#   2. **上一轮的 5.1% 优势没有复现**：本窗口上最好只有 −0.6%（D=6h，基本持平）。
+DEADLINE_SWEEP = {
+    "horizon_h": 6.0, "lam": 4.0, "trace_offset_h": 746, "compression": 240.0,
+    "baseline_weighted_wake_carbon": 125.3,
+    "rows": [
+        {"name": "duty", "D_h": 6.0, "cycles": 4, "tokens": 86400,
+         "J_per_token": 11.5022, "gco2_per_mtok": 387.10,
+         "weighted_wake_carbon": 125.3, "vs_baseline": 0.0},
+        {"name": "stz_d0.5", "D_h": 0.5, "cycles": 8, "tokens": 76544,
+         "J_per_token": 12.9532, "gco2_per_mtok": 436.26,
+         "weighted_wake_carbon": 103.1, "vs_baseline": -0.177},
+        {"name": "stz_d1", "D_h": 1.0, "cycles": 7, "tokens": 86272,
+         "J_per_token": 11.4893, "gco2_per_mtok": 387.16,
+         "weighted_wake_carbon": 109.6, "vs_baseline": -0.125},
+        {"name": "stz_d2", "D_h": 2.0, "cycles": 4, "tokens": 86400,
+         "J_per_token": 11.4603, "gco2_per_mtok": 386.28,
+         "weighted_wake_carbon": 124.0, "vs_baseline": -0.011},
+        {"name": "stz_d4", "D_h": 4.0, "cycles": 3, "tokens": 86400,
+         "J_per_token": 11.4603, "gco2_per_mtok": 386.16,
+         "weighted_wake_carbon": 124.5, "vs_baseline": -0.006},
+        {"name": "stz_d6", "D_h": 6.0, "cycles": 3, "tokens": 86400,
+         "J_per_token": 11.4594, "gco2_per_mtok": 386.13,
+         "weighted_wake_carbon": 124.5, "vs_baseline": -0.006},
+    ],
+    # 碳选择（唤醒碳强度）与总账（gCO2/token）在本配置下**反向**：
+    # 想选到更干净的时段，就得用更短的 D、更频繁的小批，而冷启动的开销更大。
+    "carbon_selection_and_total_anticorrelated": True,
+    # 上一轮 12h 窗口上观察到的 5.1% 优势**未复现**。
+    "round2_advantage_replicated": False,
+}
 # 冷启动阶段分解（中位，见 remote/measure_coldstart_variants.py）
 COLDSTART_PHASES_S = {
     "weight_load": 5.35, "import_transformers": 2.68, "import_torch": 1.58,

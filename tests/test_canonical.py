@@ -385,6 +385,62 @@ def test_closed_loop_carbon_aware_does_not_beat_duty_on_carbon() -> None:
     assert gb < ga, "scale_to_zero 的 gCO2/1Mtok 应优于 duty"
 
 
+def test_deadline_sweep_constants_match_artifact() -> None:
+    """截止期扫描的常量必须与凭据一致。"""
+    import json
+
+    p = ROOT / "data/results/deadline_sweep_a800.json"
+    if not p.exists():
+        pytest.skip("缺少截止期扫描凭据")
+    d = json.loads(p.read_text(encoding="utf-8"))
+    by_name = {r["_name"]: r for r in d["runs"]}
+    for row in C.DEADLINE_SWEEP["rows"]:
+        assert row["name"] in by_name, f"凭据里没有 {row['name']}"
+        r = by_name[row["name"]]
+        assert len(r["cycle_detail"]) == row["cycles"], f"{row['name']} 窗口数不符"
+        assert r["tokens_served"] == row["tokens"], f"{row['name']} token 数不符"
+        assert r["projected"]["gco2_per_mtok"] == pytest.approx(
+            row["gco2_per_mtok"], abs=0.5), f"{row['name']} gCO2/1Mtok 不符"
+
+
+def test_carbon_selection_and_total_are_anticorrelated() -> None:
+    """如实记录反直觉结论：碳选择与总账反向。
+
+    D=0.5h 时 token 加权唤醒碳强度最低（−17.7%，碳选择最成功），
+    但总 gCO2/1Mtok 最差（436.26 vs 基线 387.10）——短 D 意味着频繁小批，
+    冷启动摊不回来。想选到更干净的时段，代价是更多的唤醒次数。
+
+    以及：上一轮在另一个窗口上观察到的 5.1% 优势**未复现**（本窗口最好 −0.6%）。
+    两条都钉住，防止后续改动把它们悄悄"修正"成好消息。
+    """
+    rows = C.DEADLINE_SWEEP["rows"]
+    assert len(rows) >= 3
+    by_name = {r["name"]: r for r in rows}
+    base = by_name["duty"]
+
+    # 碳选择最好的一行
+    best_sel = min((r for r in rows if r["name"] != "duty"),
+                   key=lambda r: r["weighted_wake_carbon"])
+    # 总账最好的一行
+    best_tot = min((r for r in rows if r["name"] != "duty"),
+                   key=lambda r: r["gco2_per_mtok"])
+    assert best_sel["name"] != best_tot["name"], (
+        "碳选择最优与总账最优落在同一行——反向关系不成立，需重新表述"
+    )
+    assert best_sel["weighted_wake_carbon"] < base["weighted_wake_carbon"], (
+        "最短 D 应选到更干净的时段"
+    )
+    assert best_sel["gco2_per_mtok"] > base["gco2_per_mtok"], (
+        "碳选择最优的那一行总账应更差——这正是反向关系的核心"
+    )
+    assert not C.DEADLINE_SWEEP["round2_advantage_replicated"], (
+        "若 5.1% 优势已复现，本条结论需重写"
+    )
+    assert best_tot["gco2_per_mtok"] > base["gco2_per_mtok"] * 0.99, (
+        "最优配置应基本是持平而非显著更优"
+    )
+
+
 def test_power_cap_is_queryable_but_not_settable() -> None:
     """功率封顶：接口可查询、不可设置。两次更正后的准确结论。
 

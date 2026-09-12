@@ -26,14 +26,25 @@ POINT_S = 1800.0
 
 
 def main() -> int:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--horizon-h", type=float, default=12.0)
+    ap.add_argument("--q", type=float, default=0.35)
+    ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--min-crossings", type=int, default=4,
+                    help="低碳段必须**分散**在窗口内，否则碳感知没有可选的余地。"
+                         "只有 4 次穿越时，低碳段往往集中在窗口一端，"
+                         "第二批量必然落进高碳段（实测踩过）。")
+    args = ap.parse_args()
+
     with TRACE.open(encoding="utf-8-sig", newline="") as fh:
         vals = [float(r["carbon_intensity_gco2_kwh"]) for r in csv.DictReader(fh)]
     print(f"轨迹 n={len(vals)}  mean={statistics.fmean(vals):.1f}  "
           f"min={min(vals):.1f}  max={max(vals):.1f}")
 
-    horizon_h = 12.0
-    n_pts = int(horizon_h * 3600 / POINT_S)          # 24 个 30min 点
-    q = 0.35
+    horizon_h = args.horizon_h
+    n_pts = int(horizon_h * 3600 / POINT_S)
+    q = args.q
     thr_all = statistics.quantiles(vals, n=100)[int(q * 100) - 1]
 
     rows = []

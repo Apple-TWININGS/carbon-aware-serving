@@ -229,11 +229,27 @@ def main() -> int:
                              "pending": pending, "age": age})
 
         wake = False
-        if pending >= batch_tokens:
-            if args.policy == "always_on_duty":
+        if pending > 0:
+            # ⚠️ 唤醒条件此前写成「先凑满一个满批，再考虑截止期」。那是错的：
+            # 当 D 小于满批形成时间时，截止期永远轮不到生效，扫描 D 就没有意义。
+            # 正确语义：**两个策略都必须尊重截止期**（那是工作负载的硬约束），
+            # 区别只在碳感知策略会**额外**等到碳强度够低：
+            #   duty: 满批即醒，或截止期到
+            #   stz : 满批**且**碳低才醒，或截止期到
+            #
+            # ⚠️ 还必须处理**排空阶段**：到达在视界处停止后，剩余量可能长期小于满批，
+            # 若仍要求满批就会永远不醒（实测：6h 视界下卡在剩余 20836 token，
+            # 一直到 3× 视界兜底才退出，完成率只有 75.9%）。
+            # 视界结束后立即排空，两个策略一视同仁。
+            deadline_hit = age >= deadline_sim
+            batch_full = pending >= batch_tokens
+            draining = t_sim > H_sim
+            if draining:
                 wake = True
-            else:                       # scale_to_zero
-                wake = (c_now <= c_lo) or (age >= deadline_sim)
+            elif args.policy == "always_on_duty":
+                wake = batch_full or deadline_hit
+            else:
+                wake = (batch_full and c_now <= c_lo) or deadline_hit
         if wake:
             n_req = int(pending // TOKENS_PER_REQ)
             n_req = max(1, min(n_req, 4096))
