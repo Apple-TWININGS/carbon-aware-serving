@@ -61,6 +61,19 @@ TOKENS_PER_REQ = 128
 MAX_BATCH = 256
 J_PER_KWH = 3.6e6
 
+# 把实测功率切成「可门控待机」与「活跃」的阈值。
+# 必须与 eval/canonical.py 的 GATEABLE_SPLIT_W 一致（由
+# tests/test_gateable_split.py 守卫，含反向对照）。
+#
+# ⚠️ 这个数此前在本文件里**出现两次**（第 392 行判待机、第 421 行判活跃碳），
+# 两处都写裸字面量 60.0。它们必须永远相等，否则待能与活跃碳的切分不一致，
+# 账目会静默错掉。现在只留这一个定义，两处都引用它。
+#
+# 它的含义不是「多少瓦算空闲」，而是「进程还在不在」——回地板只能靠进程退出，
+# 所以「可门控」与「进程已退出」是同一件事。实测两簇功率分得很开：
+# 无上下文 45.09/45.67 W vs 仅建上下文 65.62 W，阈值落在其间即可。
+GATEABLE_SPLIT_W = 60.0
+
 
 # ---------------------------------------------------------------------------
 # worker：一个真实的服务进程，服务完即退出
@@ -389,7 +402,7 @@ def main() -> int:
         e_total += e
         idx = min(int(((ta - t0) * C) / DT_SIM), len(carbon) - 1)
         carbon_raw += e * carbon[idx] / J_PER_KWH
-        if p_mid < 60.0:             # 视为待机（无上下文）
+        if p_mid < GATEABLE_SPLIT_W:   # 视为可门控待机（进程已退出、无上下文）
             e_idle += e
         else:
             active_s += dt
@@ -418,7 +431,7 @@ def main() -> int:
     for (ta, pa), (tb, pb) in zip(samples, samples[1:]):
         dt = tb - ta
         p_mid = 0.5 * (pa + pb)
-        if p_mid >= 60.0:
+        if p_mid >= GATEABLE_SPLIT_W:
             idx = min(int(((ta - t0) * C) / DT_SIM), len(carbon) - 1)
             carbon_active += p_mid * dt * carbon[idx] / J_PER_KWH
     carbon_sim = carbon_active + e_idle_sim * c_mean / J_PER_KWH

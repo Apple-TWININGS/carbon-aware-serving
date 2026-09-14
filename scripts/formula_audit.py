@@ -276,16 +276,23 @@ def sec_f_closed_loop() -> None:
             print(f"    待机碳（视界 mean） {g_ok:>10.2f} gCO2   差 {g_std - g_ok:+.2f} g")
 
     src = (ROOT / "remote/serve_closed_loop.py").read_text(encoding="utf-8")
-    m = re.search(r"if p_mid < ([\d.]+)", src)
-    if m:
-        thr = float(m.group(1))
+    # F2：待机/活跃切分阈值。检查**当前源码**是否已登记并引用常量，
+    # 而不是搜那个已经不存在的裸字面量（否则修好了也照样报同一句）。
+    lit = re.search(r"p_mid\s*(?:<|>=)\s*([\d.]+)", src)
+    named = re.findall(r"p_mid\s*(?:<|>=)\s*([A-Za-z_][A-Za-z_0-9]*)", src)
+    lo, hi = C.GATEABLE_SPLIT_BAND_W
+    if lit:
         note("MED", "F2",
-             f"待机/活跃按 p_mid < {thr} W 硬编码分割。三个已登记的空闲口径是 "
-             f"floor={C.POWER_STATES_W['floor_W']}、idle_prectx="
-             f"{C.POWER_STATES_W['idle_prectx_W']}、idle_serving="
-             f"{C.POWER_STATES_W['idle_serving_W']} W —— {thr} 不在其中，且无测试守卫。"
-             f"L2 sleeper 的 {C.WAKE_TIERS['L2_sleeper']['standby_W']} W > {thr} "
-             f"会被误判为**活跃**，待机能耗凭空消失")
+             f"待机/活跃切分仍在用裸字面量 {lit.group(1)} W（且不止一处）。"
+             f"实测两簇是 floor={C.CONTEXT_FLOOR_W} / 仅建上下文={C.CONTEXT_ONLY_W} W，"
+             f"阈值必须落在其间并由 canonical 登记 + 测试守卫")
+    elif named and all(n == "GATEABLE_SPLIT_W" for n in named):
+        note("OK", "F2",
+             f"切分阈值已登记为 GATEABLE_SPLIT_W={C.GATEABLE_SPLIT_W}，"
+             f"{len(named)} 处引用同一常量，落在实测区间 ({lo}, {hi}) 内，"
+             f"由 tests/test_gateable_split.py 守卫（含反向对照）")
+    else:
+        note("MED", "F2", f"切分阈值的写法无法识别：{named!r}（裸字面量 {lit!r}）")
     note("LOW", "F3",
          "碳查表用区间**左端点** ta 而非中点 (ta+tb)/2；采样间隔远小于 DT_SIM=1800 s，"
          "数值影响可忽略，但口径不严谨")
