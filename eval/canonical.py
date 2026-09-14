@@ -201,6 +201,30 @@ DEADLINE_SWEEP = {
     # 上一轮 12h 窗口上观察到的 5.1% 优势**未复现**。
     "round2_advantage_replicated": False,
 }
+
+# 跨物理实例复现检验（eval/replication_check.py）
+#
+# 本仓库全部结论产自**一张 A800**。若杠杆数字只在那一张卡上成立就没有意义，
+# 因此克隆出第二张物理 A800 后重跑同一套扫描，验证结论是结构性的还是卡特有的。
+#
+# ⚠️ 比对时不能直接用两次运行各自打印的 ΔJ/tok：审计脚本在建立 CUDA 上下文**之前**
+# 测空闲，得到的是 pre-context 地板（卡1 45.18 / 卡2 43.51 W），而 Δe 的基线应是
+# 服务态空闲（68.98 W）。本表用**同一基线**重算两条曲线。
+REPLICATION = {
+    "card1": "sweep_ext_a800.json",
+    "card2": "sweep_ext_rep2_a800.json",
+    "baseline_W": 68.98,
+    "max_load_power_dev": 0.034,
+    "max_throughput_dev": 0.029,
+    "batch_span": {"card1": 70.6, "card2": 69.3, "rel_dev": -0.018},
+    "prompt_len_ratio": {"card1": 1.129, "card2": 1.160},
+    "out_len_ratio": {"card1": 1.028, "card2": 1.008},
+    "precontext_idle_W": {"card1": 45.18, "card2": 43.51},
+    # 结论：**结构性结论可复现**（跨度、排序、方向在两张卡上一致）；
+    # 但 Δe 的**绝对值**必须按卡标定——空闲地板本身两卡相差约 1.7 W。
+    "structural_conclusions_replicate": True,
+    "absolute_values_need_per_card_calibration": True,
+}
 # 冷启动阶段分解（中位，见 remote/measure_coldstart_variants.py）
 COLDSTART_PHASES_S = {
     "weight_load": 5.35, "import_transformers": 2.68, "import_torch": 1.58,

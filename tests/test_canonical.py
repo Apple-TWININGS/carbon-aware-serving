@@ -448,6 +448,52 @@ def test_carbon_selection_and_total_are_anticorrelated() -> None:
     )
 
 
+def test_replication_matches_artifacts() -> None:
+    """跨卡复现常量必须与两份凭据自洽。
+
+    这是本仓库唯一一次**跨物理实例**的复现检验：全部结论产自一张 A800，
+    第二张克隆机到手后重跑同一套扫描。若有人改了其中一份凭据而忘了另一份，
+    这条会红。
+    """
+    import json
+
+    p2 = ROOT / "data/results/sweep_ext_rep2_a800.json"
+    if not p2.exists():
+        pytest.fail("缺少第二张卡的凭据 sweep_ext_rep2_a800.json——复现检验不能静默跳过")
+
+    def span(path: Path) -> float:
+        rs = json.loads(path.read_text(encoding="utf-8"))["rows"]
+        base = C.REPLICATION["baseline_W"]
+
+        def find(b: int) -> dict:
+            for r in rs:
+                if r["kind"] == "batch" and r["dtype"] == "bfloat16" \
+                        and int(r["batch"]) == b:
+                    return r
+            raise AssertionError(f"{path.name} 里没有 bf16 B={b}")
+
+        d1 = (find(1)["load_W"] - base) / find(1)["tok_per_s"]
+        d2 = (find(256)["load_W"] - base) / find(256)["tok_per_s"]
+        return d1 / d2
+
+    s1 = span(ROOT / "data/results/sweep_ext_a800.json")
+    s2 = span(p2)
+    assert s1 == pytest.approx(C.REPLICATION["batch_span"]["card1"], abs=0.1)
+    assert s2 == pytest.approx(C.REPLICATION["batch_span"]["card2"], abs=0.1)
+
+    rel = s2 / s1 - 1
+    assert abs(rel) < 0.10, (
+        f"两卡 batch 跨度相差 {rel:+.1%}，超出 ±10%——"
+        f"结构性结论不再可复现，需重新表述"
+    )
+    assert C.REPLICATION["structural_conclusions_replicate"] is True
+    # 绝对值必须按卡标定，因为两卡的空闲地板不同
+    idle = C.REPLICATION["precontext_idle_W"]
+    assert abs(idle["card1"] - idle["card2"]) > 1.0, (
+        "两卡 pre-context 空闲若几乎相同，则「必须按卡标定」这条结论不成立"
+    )
+
+
 def test_power_cap_is_queryable_but_not_settable() -> None:
     """功率封顶：接口可查询、不可设置。两次更正后的准确结论。
 

@@ -33,13 +33,20 @@ import sys
 
 import paramiko
 
-# 老机基线（本次会话实测）
+# 跨**两台物理 A800** 的实测基线（本会话）
+#
+# 空闲功率不是常数：卡 #1 上测到 44.48 / 44.65 / 45.09 / 45.67 W，
+# 卡 #2（克隆机）测到 43.51 W —— 相差约 2 W（≈4%）。
+# 因此区间按**两台合并**给，而不是拿单台的值当标准；
+# 偏出区间只作「注意」不作「阻塞」，但**必须记录**，因为 Δe 的基线就是它。
 BASELINE = {
     "gpu": "NVIDIA A800 80GB PCIe",
     "python": "3.12.3",
     "torch": "2.8.0+cu128",
     "transformers": "5.17.0",
-    "idle_W_range": (44.0, 50.0),
+    "idle_W_range": (43.0, 46.5),
+    "idle_W_observed": {"card1": [44.48, 44.65, 45.09, 45.67], "card2": [43.51]},
+    "driver_observed": {"card1": "(未记录)", "card2": "590.48.01"},
     "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
 }
 

@@ -28,6 +28,7 @@ data_cache/
 
 # lever audit 复现凭据（A800 实测）：论文 A/B 两部分的全部原始数字，必须入库
 !data/results/sweep_ext_a800.json
+!data/results/sweep_ext_rep2_a800.json
 !data/results/power_states_a800.json
 !data/results/wake_cost_a800.json
 !data/results/consolidation_a800.json
