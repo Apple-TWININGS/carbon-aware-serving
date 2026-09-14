@@ -1,0 +1,567 @@
+#!/usr/bin/env python3
+"""σ(λ) 相图：把 E1 的实测摆成一张表 + 论文招牌图 `figures/fig3_sigma_curve.png`。
+
+它回答什么
+----------
+README §6 的「转机」目前**纯属算术**：λ*=P_idle/Δe(B)=2016.4 tok/s 处
+
+    σ(λ) = Δe / (P_idle/λ + Δe)        （可优化/可搬移份额，见 eval/shiftability.py）
+
+从 λ=4 的 0.198% 升到 50%，到吞吐上限 76.7%。本脚本读
+`data/results/load_regime_a800.json`（`remote/sweep_load_regime.py` 产出），把这条曲线
+换成**实测**：
+
+  · 每个负载点：实测 P_idle、Δe、每 token 总能耗 E/N（含空闲），以及由 Δe 导出的份额；
+  · 每个跑了策略对照的点：实测 σ = 实际节省 ÷ 碳强度空间（乘法关系的反解）；
+  · 模型预测：用 `eval/canonical.py` 的 P_idle 与批扫描的 Δe(B) 算出的同一式子。
+
+⚠️ 两个 σ 定义（都打印，不替读者选）
+------------------------------------
+`EXPERIMENTS.md` E1 的「判据」一行写 σ = P_idle/λ /(P_idle/λ + Δe)（**空闲占比**），
+而同一段的问题「σ 真的是 0.198% → 50% → 77% 吗」与 `eval/shiftability.py` 的定义是
+**它的补集** Δe/(...)。脚本把两列都算出来（`份额(Δe)` / `份额(空闲)`），
+并在判读里同时按两个口径报告偏差——因为选错口径会让结论正好反过来。
+
+口径与纪律
+----------
+- 产物缺失 / 头部字段缺失 / rows 为空 → **非零退出并说明怎么办**；绝不回退到硬编码数字。
+- 物理常量**只**来自 `eval/canonical.py` 与它的产物；本脚本不手抄任何数。
+- 只读；唯一写的是图（`figures/fig3_sigma_curve.png`）。
+
+用法
+----
+    python scripts/fetch_results.py load_regime_a800.json    # 先把产物取回本地
+    python eval/sigma_curve.py
+    python eval/sigma_curve.py --artifact data/results/load_regime_a800.json
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from eval import canonical as C  # noqa: E402
+
+DEFAULT_ARTIFACT = ROOT / "data/results/load_regime_a800.json"
+DEFAULT_FIG = ROOT / "figures/fig3_sigma_curve.png"
+
+# EXPERIMENTS.md「通用协议 4」：每个产物必须自描述，缺字段的分析脚本**拒绝加载**
+REQUIRED_HEADER = ("model", "started_utc", "load_type", "gpu_indices",
+                   "sampling_hz", "rows")
+
+HOWTO = """\
+缺这个产物。它是远端 E1 实验的输出，**不能**用常量顶替（本仓库的规矩：分析脚本遇到
+缺失产物必须报错退出，不得回退到硬编码数字）。请按顺序做：
+
+  # 1) 远端跑 E1（先 --dry-run 看成本预估与可行性表）
+  python scripts/remote_run.py remote/sweep_load_regime.py /root/autodl-tmp/lever_audit \\
+      -- --out /root/autodl-tmp/lever_audit/load_regime_a800.json
+
+  # 2) 取回本地（fetch_audit.py 的文件表未含本产物；用 fetch_results.py 直接取）
+  python scripts/fetch_results.py load_regime_a800.json
+  #    若远端是按 EXPERIMENTS.md 通用协议 3 命名（load_regime.json），则：
+  #    python scripts/fetch_audit.py   # 跑一遍既有的其余凭据
+  #    python scripts/fetch_results.py load_regime.json
+  #    Move-Item data/results/load_regime.json data/results/load_regime_a800.json
+
+  # 3) 再跑本脚本
+  python eval/sigma_curve.py
+"""
+
+
+# ---------------------------------------------------------------------------
+# 读产物与 canonical
+# ---------------------------------------------------------------------------
+
+def load_artifact(path: Path) -> dict:
+    """加载并**校验**产物。任何缺失都非零退出，且说清怎么补。"""
+    if not path.is_file():
+        print(f"[error] 找不到产物 {path}\n\n{HOWTO}", file=sys.stderr)
+        raise SystemExit(2)
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"[error] {path} 不是合法 JSON：{exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    missing = [k for k in REQUIRED_HEADER if k not in doc]
+    if missing:
+        print(f"[error] {path} 缺少自描述字段 {missing}——"
+              f"通用协议 4 要求 model/started_utc/load_type/gpu_indices/"
+              f"sampling_hz/rows，缺字段的产物**拒绝加载**（不给默认值）。",
+              file=sys.stderr)
+        raise SystemExit(3)
+    rows = doc.get("rows") or []
+    if not rows:
+        print(f"[error] {path} 的 rows 为空——远端脚本没有写出任何测量行。"
+              f"空的产物不能当结果用（也不许用常量顶替）。请重跑远端脚本并检查"
+              f"它的 stdout/stderr。", file=sys.stderr)
+        raise SystemExit(4)
+    return doc
+
+
+def canonical_reference() -> dict:
+    """σ 的模型预测所需的常量：**全部**来自 eval/canonical.py 与它的产物。
+
+    ⚠️ 不手抄：P_idle 取服务态空闲（持 CUDA 上下文 + 模型），Δe 从批扫描的最大 batch
+    行现算（与 canonical.lever_ranges() 同一口径：基线必须是服务态空闲，用
+    pre-context 空闲会把 Δe 高估约 17%）。
+    """
+    doc = C.load_sweep()
+    rows = [r for r in doc["rows"]
+            if r.get("kind") == "batch" and r.get("dtype") == "bfloat16"]
+    if not rows:
+        raise SystemExit("canonical 的批扫描里没有 bfloat16 行；口径证据不足")
+    mx = max(rows, key=lambda r: r["batch"])
+    p_idle = C.POWER_STATES_W["idle_serving_W"]
+    de = (mx["load_W"] - p_idle) / mx["tok_per_s"]
+    return {"p_idle_W": p_idle,
+            "p_floor_W": C.POWER_STATES_W["floor_W"],
+            "batch": mx["batch"], "delta_e_J_per_tok": de,
+            "ceiling_tok_s": mx["tok_per_s"],
+            "lam_star_tok_s": p_idle / de,
+            "source": "eval/canonical.py + data/results/sweep_ext_a800.json"}
+
+
+def _num(x, default=float("nan")) -> float:
+    return float(x) if isinstance(x, (int, float)) and x == x else default
+
+
+def sigma_of(delta_e: float, idle_J_per_tok: float) -> float:
+    """σ = Δe/(P_idle/λ + Δe)，以及它的补集（空闲占比）——两个都算。
+
+    ⚠️ 这条式子是本仓库 σ 的定义（eval/shiftability.py、eval/elasticity.py::
+    accounting 的 optimizable_share）。P_idle/λ 那一项是**搬不动**的待机计费。
+    """
+    tot = idle_J_per_tok + delta_e
+    if not (tot > 0) or math.isnan(tot):
+        return float("nan")
+    return delta_e / tot
+
+
+def rows_by_kind(doc: dict, kind: str) -> list[dict]:
+    return [r for r in doc.get("rows", []) if r.get("kind") == kind]
+
+
+def measured_sigma_at(doc: dict, lam: float) -> dict | None:
+    """从两策略账目**反解**实测 σ（乘法结构的唯一可测形式）。
+
+        实际节省 = (1 − c*/c̄) × σ      ⇒      σ = 实际节省 / 碳强度空间
+
+    实际节省 = 1 − gCO2/1Mtok(carbon_aware) / gCO2/1Mtok(blind)
+    碳强度空间 = 1 − c*_aware / c̄（c* = token 加权唤醒碳强度，c̄ = 视界均值）
+
+    两条策略必须是同一 λ（同一视界、同一到达序列），否则不构成对照。
+    """
+    pol = [r for r in rows_by_kind(doc, "policy")
+           if _num(r.get("lam_target")) == float(lam)]
+    blind = next((r for r in pol if r.get("policy") == "blind_full_batch"), None)
+    aware = next((r for r in pol if r.get("policy") == "carbon_aware"), None)
+    if blind is None or aware is None:
+        return None
+    g_b = _num(blind.get("gco2_per_mtok"))
+    g_a = _num(aware.get("gco2_per_mtok"))
+    c_bar = _num(aware.get("carbon_mean"))
+    c_star = _num(aware.get("weighted_wake_carbon"))
+    if not (g_b > 0 and g_a > 0 and c_bar > 0 and c_star == c_star):
+        return None
+    saving = 1.0 - g_a / g_b
+    headroom = 1.0 - c_star / c_bar
+    out = {"saving": saving, "headroom": headroom,
+           "gco2_blind": g_b, "gco2_aware": g_a,
+           "c_star": c_star, "c_bar": c_bar,
+           "wake_carbon_blind": _num(blind.get("weighted_wake_carbon")),
+           "windows_blind": blind.get("windows"),
+           "windows_aware": aware.get("windows"),
+           "tokens_blind": blind.get("tokens_served"),
+           "tokens_aware": aware.get("tokens_served"),
+           "j_per_tok_blind": _num(blind.get("J_per_token")),
+           "j_per_tok_aware": _num(aware.get("J_per_token")),
+           "sigma": (saving / headroom if headroom > 0.01 else float("nan")),
+           "headroom_too_small": headroom <= 0.01}
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 表
+# ---------------------------------------------------------------------------
+
+def _fmt(x, spec: str = ".4f", dash: str = "  n/a") -> str:
+    return format(x, spec) if isinstance(x, float) and x == x else dash
+
+
+def print_tables(doc: dict, ref: dict) -> dict:
+    load_rows = sorted(rows_by_kind(doc, "load"), key=lambda r: r["lam_target"])
+    ceil_rows = rows_by_kind(doc, "ceiling")
+    meas = doc.get("measurements", {})
+    p_idle_run = _num(meas.get("p_idle_W"))
+    de_ref = _num(meas.get("delta_e_ref_J_per_tok"))
+    ceiling_run = _num(meas.get("ceiling_tok_s"))
+    lam_star_run = (p_idle_run / de_ref) if de_ref > 0 else float("nan")
+
+    print("=" * 104)
+    print("E1 σ(λ) 相图 —— 实测 vs 算术")
+    print("=" * 104)
+    print(f"产物   {doc.get('started_utc', '?')} 起  "
+          f"模型 {doc.get('model', '?')}  后端 {doc.get('backend', '?')}  "
+          f"负载 {doc.get('load_type', '?')}  "
+          f"采样 {doc.get('sampling_hz', '?')} Hz  GPU {doc.get('gpu_indices', '?')}")
+    print(f"canonical（单一事实来源）：P_idle={ref['p_idle_W']:.2f} W  "
+          f"P_floor={ref['p_floor_W']:.2f} W  "
+          f"Δe(B={ref['batch']})={ref['delta_e_J_per_tok']:.5f} J/tok  "
+          f"吞吐上限={ref['ceiling_tok_s']:.0f} tok/s")
+    print(f"                         λ* = P_idle/Δe = **{ref['lam_star_tok_s']:.1f} "
+          f"tok/s**（σ=50% 的分界）   [{ref['source']}]")
+    print(f"本轮实测：P_idle={_fmt(p_idle_run, '.2f')} W  "
+          f"P_floor(退出后)={_fmt(_num(meas.get('p_floor_post_exit_W')), '.2f')} W  "
+          f"Δe_ref={_fmt(de_ref, '.5f')} J/tok（上限点）  "
+          f"吞吐上限={_fmt(ceiling_run, '.0f')} tok/s")
+    print(f"          λ*_实测 = {_fmt(lam_star_run, '.1f')} tok/s   "
+          f"λ_gate（进程退出式门控上限）= "
+          f"{_fmt(_num(meas.get('gating_ceiling_tok_s')), '.0f')} tok/s")
+
+    print("\n[表 1] 负载点：σ 的算术（份额由 Δe 与 P_idle/λ 两个实测项决定）")
+    hdr = (f"  {'λ目标':>8}{'λ实测':>10}{'batch':>7}{'P_idle/λ':>10}{'Δe实测':>10}"
+           f"{'份额(Δe)':>11}{'份额(空闲)':>12}{'E/N实测':>10}{'E/N模型':>10}"
+           f"{'偏差':>9}")
+    print(hdr)
+    print("  " + "-" * (len(hdr) - 2))
+    for r in load_rows:
+        lam_t = _num(r.get("lam_target"))
+        lam_r = _num(r.get("tok_per_s"))
+        de = _num(r.get("delta_e_J_per_tok"))
+        idle_t = _num(r.get("idle_J_per_tok"))
+        s_de = sigma_of(de, idle_t)
+        s_idle = 1.0 - s_de if s_de == s_de else float("nan")
+        e_m = _num(r.get("E_per_tok_measured"))
+        e_mod = _num(r.get("E_per_tok_model"))
+        print(f"  {lam_t:>8.0f}{lam_r:>10.2f}"
+              f"{_fmt(_num(r.get('batch_mean')), '.1f'):>7}"
+              f"{_fmt(idle_t, '.4f'):>10}{_fmt(de, '.5f'):>10}"
+              f"{_fmt(s_de * 100, '.4f') + '%' if s_de == s_de else '      n/a':>11}"
+              f"{_fmt(s_idle * 100, '.4f') + '%' if s_idle == s_idle else '      n/a':>12}"
+              f"{_fmt(e_m, '.4f'):>10}{_fmt(e_mod, '.4f'):>10}"
+              f"{_fmt(e_m / e_mod - 1, '+.2%') if e_m == e_m and e_mod == e_mod else '      n/a':>9}")
+    for r in ceil_rows:
+        print(f"  [上限点] 实测 {_fmt(_num(r.get('tok_per_s')), '.1f')} tok/s  "
+              f"batch={r.get('batch')}  负载段功率 {_fmt(_num(r.get('p_active_W')), '.2f')} W  "
+              f"Δe={_fmt(_num(r.get('delta_e_J_per_tok')), '.5f')} J/tok")
+    sat = [r for r in load_rows if r.get("saturated")]
+    if sat:
+        print("  ⚠️ 饱和点（到达超过本机能力，λ实测 < λ目标；网格里那一行的自变量取 λ实测）："
+              + ", ".join(f"{_num(r.get('lam_target')):g}→"
+                          f"{_num(r.get('tok_per_s')):.0f}" for r in sat))
+
+    print("\n[表 2] 模型预测（同一式子，用 canonical 的 Δe 与本轮的 Δe_ref）")
+    hdr2 = (f"  {'λ (tok/s)':>10}{'P_idle/λ':>11}{'Δe_canon':>11}{'Δe_ref':>10}"
+            f"{'σ模型(canon)':>14}{'σ模型(Δe_ref)':>15}{'σ实测(份额口径)':>17}"
+            f"{'实测σ(策略对照)':>17}")
+    print(hdr2)
+    print("  " + "-" * (len(hdr2) - 2))
+    measure: dict[float, dict | None] = {}
+    for r in load_rows:
+        lam_t = float(_num(r.get("lam_target")))
+        idle = ref["p_idle_W"] / lam_t if lam_t > 0 else float("nan")
+        s_canon = sigma_of(ref["delta_e_J_per_tok"], idle)
+        s_ref = sigma_of(de_ref, idle)
+        s_share = _num(r.get("optimizable_share_realized"))
+        m = measured_sigma_at(doc, lam_t)
+        measure[lam_t] = m
+        s_meas = m["sigma"] if m else float("nan")
+        print(f"  {lam_t:>10.0f}{_fmt(idle, '.4f'):>11}"
+              f"{_fmt(ref['delta_e_J_per_tok'], '.5f'):>11}{_fmt(de_ref, '.5f'):>10}"
+              f"{_fmt(s_canon * 100, '.2f') + '%' if s_canon == s_canon else 'n/a':>14}"
+              f"{_fmt(s_ref * 100, '.2f') + '%' if s_ref == s_ref else 'n/a':>15}"
+              f"{_fmt(s_share * 100, '.4f') + '%' if s_share == s_share else 'n/a':>17}"
+              f"{_fmt(s_meas * 100, '.2f') + '%' if s_meas == s_meas else 'n/a':>17}")
+    skipped = rows_by_kind(doc, "policy_skipped")
+    for r in skipped:
+        print(f"  ⏭ λ={_num(r.get('lam_target')):g}：策略对照**如实跳过**——{r.get('reason')}")
+
+    print("\n[表 3] 策略对照（实测账目：乘法关系的两边）")
+    pol = rows_by_kind(doc, "policy")
+    if not pol:
+        print("  没有策略行（全部点被跳过？见上面的 ⏭）。"
+              "实测 σ 因此不可得——**不用模型值冒充**。")
+    else:
+        hdr3 = (f"  {'':1}{'λ':>5} {'策略':<16}{'窗口':>6}{'token':>9}{'J/token':>10}"
+                f"{'gCO2/1Mtok':>12}{'唤醒碳':>9}{'c̄':>8}{'完成度':>8}")
+        print(hdr3)
+        print("  " + "-" * (len(hdr3) - 2))
+        for r in sorted(pol, key=lambda r: (_num(r.get("lam_target")),
+                                            str(r.get("policy")))):
+            comp = _num(r.get("completion"))
+            # 完成度是对照公平性的门槛（serve_closed_loop 的教训：固定视界会让
+            # 愿意等待的策略服务更少 token，per-token 账目不可比）
+            warn = "⚠️" if comp == comp and comp < 0.95 else "  "
+            print(f" {warn}{_num(r.get('lam_target')):>5.0f} {str(r.get('policy')):<16}"
+                  f"{str(r.get('windows')):>6}{str(r.get('tokens_served')):>9}"
+                  f"{_fmt(_num(r.get('J_per_token')), '.4f'):>10}"
+                  f"{_fmt(_num(r.get('gco2_per_mtok')), '.2f'):>12}"
+                  f"{_fmt(_num(r.get('weighted_wake_carbon')), '.1f'):>9}"
+                  f"{_fmt(_num(r.get('carbon_mean')), '.1f'):>8}"
+                  f"{_fmt(comp, '.1%'):>8}")
+        print("  ⚠️ = 完成度 <95%：两策略服务的 token 数不同，per-token 账目不可直接比较"
+              "（先看完成度，再读 J/token 与 gCO2/1Mtok）")
+        print("\n  逐点实测 σ（实际节省 ÷ 碳强度空间，乘法关系的反解）：")
+        for lam in sorted(measure):
+            m = measure[lam]
+            if m is None:
+                print(f"    λ={lam:g}：无对照（该点缺 blind/carbon_aware 两条行）")
+                continue
+            if m["headroom_too_small"]:
+                print(f"    λ={lam:g}：实际节省 {m['saving']:+.2%}，"
+                      f"但碳强度空间只有 {m['headroom']:+.2%}（≤1%）⇒ σ 不可分辨")
+                continue
+            print(f"    λ={lam:g}：实际节省 {m['saving']:+.2%} ÷ 碳强度空间 "
+                  f"{m['headroom']:+.2%} ⇒ **σ实测 = {m['sigma']:.2%}**"
+                  f"（唤醒碳 {m['c_star']:.1f} vs 视界均值 {m['c_bar']:.1f}；"
+                  f"盲策略唤醒碳 {m['wake_carbon_blind']:.1f}）")
+
+    print("\n[判读] EXPERIMENTS.md E1 的三条判据")
+    lo = next((r for r in load_rows if _num(r.get("lam_target")) == 4.0), None)
+    near = min(load_rows, key=lambda r: abs(_num(r.get("lam_target"))
+                                            - ref["lam_star_tok_s"])) if load_rows else None
+    for label, r in (("λ=4（本仓库全部活环实验的工作点）", lo),
+                     (f"λ≈λ*（{ref['lam_star_tok_s']:.0f} tok/s 附近）", near)):
+        if r is None:
+            continue
+        lam = _num(r.get("lam_target"))
+        m = measured_sigma_at(doc, lam)
+        if m is None:
+            why = next((s.get("reason") for s in skipped
+                        if _num(s.get("lam_target")) == lam), "未跑策略对照")
+            print(f"  · {label}：两策略总碳差**未测**（{why}）")
+        else:
+            print(f"  · {label}：两策略总碳差 {m['saving']:+.2%}"
+                  f"（blind {m['gco2_blind']:.2f} vs aware {m['gco2_aware']:.2f} "
+                  f"gCO2/1Mtok）")
+    print("  · σ(λ) 与算术预测的偏差：")
+    for r in load_rows:
+        lam_t = _num(r.get("lam_target"))
+        idle = ref["p_idle_W"] / lam_t if lam_t > 0 else float("nan")
+        pred_de = sigma_of(ref["delta_e_J_per_tok"], idle)
+        pred_idle = 1.0 - pred_de
+        got = _num(r.get("optimizable_share_realized"))
+        if got != got:
+            continue
+        dev = got / pred_de - 1.0 if pred_de > 0 else float("nan")
+        verdict = "在 ±20% 内" if abs(dev) <= 0.20 else "**超出 ±20%**"
+        print(f"    λ={lam_t:>6g}：实测份额(Δe 口径) {got:.4%} vs 预测 "
+              f"{pred_de:.4%}（偏差 {dev:+.1%}，{verdict}）"
+              f"；同点空闲口径 {1 - got:.4%} vs {pred_idle:.4%}")
+    print("\n  ⚠️ 两个 σ 定义互补（Δe 占比 vs 空闲占比），λ=λ* 处两者都是 50%。"
+          "哪一列才是 E1 判据说的那个，见本文件开头「两个 σ 定义」。")
+
+    if skipped:
+        print("\n[未测的点] 策略对照在这些 λ 上物理上不可行（记录在产物里，未做任何参数让步）：")
+        for r in skipped:
+            print(f"  λ={_num(r.get('lam_target')):g}：{r.get('reason')}")
+    print("\n诚实边界：本产物是 **GPU-only**（nvidia-smi 读整卡）。门控期主机/"
+          "CPU/DRAM 的功率**未测**——那是 E2 的题目。写论文时必须标注。")
+    return {"load_rows": load_rows, "measures": measure, "ref": ref,
+            "ceiling_run_tok_s": ceiling_run, "lam_star_run": lam_star_run}
+
+
+# ---------------------------------------------------------------------------
+# 图：figures/fig3_sigma_curve.png
+# ---------------------------------------------------------------------------
+
+def _cjk_font() -> str | None:
+    """找一个能用的中文字体；找不到就返回 None（**绝不因为字体缺失而崩**）。"""
+    try:
+        from matplotlib import font_manager
+    except Exception:                                    # noqa: BLE001
+        return None
+    for name in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC",
+                 "Noto Sans CJK JP", "Source Han Sans SC", "WenQuanYi Zen Hei",
+                 "PingFang SC", "Heiti SC", "Arial Unicode MS"):
+        try:
+            font_manager.findfont(font_manager.FontProperties(family=name),
+                                  fallback_to_default=False)
+            return name
+        except Exception:                                # noqa: BLE001
+            continue
+    return None
+
+
+def _labels(zh: bool) -> dict:
+    """中英两套标签。字体缺失时退回英文——**图必须出得来**。"""
+    if zh:
+        return {
+            "xl": r"到达率 $\lambda$ (tok/s)",
+            "yl": r"可搬移/可优化份额 $\sigma$（对数轴）",
+            "title": "σ(λ)：时间选择的碳价值随负载率上升（E1）",
+            "model": r"模型 $\sigma=\Delta e/(P_{idle}/\lambda+\Delta e)$（canonical 的 Δe）",
+            "model_ref": r"模型（本轮实测 $\Delta e_{ref}$）",
+            "share": r"实测份额（该点自己的 Δe）",
+            "meas": r"实测 $\sigma$（两策略对照反解）",
+            "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
+            "lamstar_note": "σ=50% 分界：空闲项与 Δe 交换主导权",
+            "gate": r"$\lambda_{gate}$：进程退出式门控上限",
+            "band": "σ<1%：时间选择兑现不了的区间\n（本仓库全部活环实验在此，λ=4）",
+            "repo": r"本仓库活环实验 $\lambda$=4",
+            "ceiling": "实测吞吐上限",
+        }
+    return {
+        "xl": r"arrival rate $\lambda$ (tok/s)",
+        "yl": r"shiftable / optimizable share $\sigma$ (log)",
+        "title": r"$\sigma(\lambda)$: the carbon value of time-shifting grows with load (E1)",
+        "model": r"model $\sigma=\Delta e/(P_{idle}/\lambda+\Delta e)$ (canonical Δe)",
+        "model_ref": r"model (this run's measured $\Delta e_{ref}$)",
+        "share": r"measured share (that point's own Δe)",
+        "meas": r"measured $\sigma$ (two-policy inversion)",
+        "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
+        "lamstar_note": "sigma=50%: standby term and Δe swap dominance",
+        "gate": r"$\lambda_{gate}$: per-window process-exit gating ceiling",
+        "band": "sigma<1%: time-shifting cannot pay off\n(all live-loop runs of this repo sit here, lambda=4)",
+        "repo": r"repo live-loop $\lambda$=4",
+        "ceiling": "measured throughput ceiling",
+    }
+
+
+def make_figure(doc: dict, info: dict, out: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter
+
+    font = _cjk_font()
+    if font:
+        matplotlib.rcParams["font.sans-serif"] = [font, "DejaVu Sans"]
+    else:
+        print("[warn] 没找到中文字体，图用英文标签（不因为字体缺失而失败）",
+              flush=True)
+    matplotlib.rcParams["axes.unicode_minus"] = False
+    L = _labels(bool(font))
+
+    ref = info["ref"]
+    de_canon = ref["delta_e_J_per_tok"]
+    de_run = _num(doc.get("measurements", {}).get("delta_e_ref_J_per_tok"))
+    p_idle = ref["p_idle_W"]
+    lam_star = ref["lam_star_tok_s"]
+    lams = [float(_num(r.get("lam_target"))) for r in info["load_rows"]]
+    ceiling = info["ceiling_run_tok_s"]
+    if not (ceiling == ceiling):
+        ceiling = ref["ceiling_tok_s"]
+    x_lo = max(min(lams + [4.0]) / 2.0, 0.5)
+    x_hi = max(max(lams + [ceiling]), lam_star) * 1.6
+
+    def curve(de: float):
+        xs, ys = [], []
+        n = 240
+        for i in range(n):
+            x = x_lo * (x_hi / x_lo) ** (i / (n - 1))
+            s = sigma_of(de, p_idle / x)
+            xs.append(x)
+            ys.append(max(s, 1e-6) * 100)
+        return xs, ys
+
+    fig, ax = plt.subplots(figsize=(9.2, 5.6))
+    xs, ys = curve(de_canon)
+    ax.plot(xs, ys, "-", color="#1f77b4", lw=2.4, label=L["model"], zorder=3)
+    if de_run == de_run and de_run > 0 and abs(de_run - de_canon) > 1e-9:
+        xs2, ys2 = curve(de_run)
+        ax.plot(xs2, ys2, "--", color="#17becf", lw=1.8, label=L["model_ref"],
+                zorder=3)
+
+    # 实测份额（每个负载点用它自己的 Δe）——这是「不凑批时真实发生了什么」
+    pts = [(float(_num(r.get("lam_target"))),
+            _num(r.get("optimizable_share_realized"))) for r in info["load_rows"]]
+    pts = [(x, s) for x, s in pts if x == x and s == s]
+    mx = [x for x, _s in pts]
+    my = [max(s, 1e-6) * 100 for _x, s in pts]
+    if mx:
+        ax.plot(mx, my, "o", ms=6, mfc="none", mec="#2ca02c", mew=1.6,
+                label=L["share"], zorder=4)
+
+    # 实测 σ（两策略反解）
+    msx, msy = [], []
+    for lam, m in info["measures"].items():
+        if m and not m["headroom_too_small"] and m["sigma"] == m["sigma"]:
+            msx.append(lam)
+            msy.append(max(m["sigma"], 1e-6) * 100)
+    if msx:
+        ax.plot(msx, msy, "s", ms=8, color="#d62728", label=L["meas"], zorder=5)
+
+    # σ<1% 的「实验区间」：由曲线自身求出（σ=1% ⇒ λ = λ*/99），不是外部数字
+    lam_one_pct = lam_star / 99.0
+    if lam_one_pct > x_lo:
+        ax.axvspan(x_lo, lam_one_pct, color="#ffd9d9", alpha=0.55, zorder=0)
+        ax.annotate(L["band"], xy=(math.sqrt(x_lo * lam_one_pct), 0.35),
+                    ha="center", va="center", fontsize=8.5, color="#8c2f2f",
+                    zorder=6)
+
+    ax.axvline(lam_star, color="#d62728", ls="--", lw=1.6, zorder=2)
+    ax.annotate(f"{L['lamstar']}={lam_star:.0f} tok/s\n{L['lamstar_note']}",
+                xy=(lam_star, 0.28), xytext=(lam_star * 1.15, 0.16),
+                fontsize=9, color="#d62728", zorder=6,
+                arrowprops=dict(arrowstyle="->", color="#d62728", lw=1.2))
+
+    gate = _num(doc.get("measurements", {}).get("gating_ceiling_tok_s"))
+    if gate == gate and gate > 0:
+        ax.axvline(gate, color="#ff7f0e", ls=":", lw=1.8, zorder=2)
+        ax.annotate(f"{L['gate']}≈{gate:.0f} tok/s",
+                    xy=(gate, 3.0), xytext=(gate * 0.9, 12.0), fontsize=8.5,
+                    color="#b35c00", ha="right", zorder=6)
+
+    if 4.0 in lams:
+        s4 = _num(next(r for r in info["load_rows"]
+                       if _num(r.get("lam_target")) == 4.0
+                       ).get("optimizable_share_batched"))
+        ax.plot([4.0], [max(s4, 1e-6) * 100], "o", ms=9, color="#1f77b4", zorder=5)
+        ax.annotate(f"{L['repo']}: σ={s4:.2%}",
+                    xy=(4.0, max(s4, 1e-6) * 100), xytext=(4.0 * 1.6, 0.06),
+                    fontsize=8.5, color="#1f77b4", zorder=6,
+                    arrowprops=dict(arrowstyle="->", color="#1f77b4", lw=1.0))
+
+    if ceiling == ceiling and ceiling > 0:
+        ax.axvline(ceiling, color="#555555", ls="-.", lw=1.2, alpha=0.8, zorder=2)
+        ax.annotate(f"{L['ceiling']}\n{ceiling:.0f} tok/s", xy=(ceiling, 40),
+                    xytext=(ceiling * 0.55, 45), fontsize=8.5, color="#333333",
+                    ha="right", zorder=6)
+
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlim(x_lo, x_hi)
+    ax.set_ylim(0.05, 130)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:g}%"))
+    ax.set_xlabel(L["xl"])
+    ax.set_ylabel(L["yl"])
+    ax.set_title(L["title"])
+    ax.grid(True, which="both", alpha=0.22)
+    ax.legend(fontsize=8.5, loc="upper left", framealpha=0.9)
+    fig.tight_layout()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=180)
+    plt.close(fig)
+    print(f"[fig] {out}")
+
+
+# ---------------------------------------------------------------------------
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="E1 σ(λ)：出表 + 出图")
+    ap.add_argument("--artifact", default=str(DEFAULT_ARTIFACT))
+    ap.add_argument("--fig", default=str(DEFAULT_FIG))
+    ap.add_argument("--no-fig", action="store_true", help="只出表，不画图")
+    args = ap.parse_args()
+
+    doc = load_artifact(Path(args.artifact))
+    if doc.get("dry_run"):
+        print("[error] 该产物是 --dry-run 写的（dry_run=true），里面没有测量行。",
+              file=sys.stderr)
+        return 5
+    ref = canonical_reference()
+    info = print_tables(doc, ref)
+    if not args.no_fig:
+        make_figure(doc, info, Path(args.fig))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

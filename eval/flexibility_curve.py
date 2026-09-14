@@ -61,13 +61,32 @@ DEFAULT_EWAKE = 107.3
 
 
 def load_states(path: Path | None) -> dict:
+    """功率态：**地板一律取 canonical**，不再让产物里的旧会话值覆盖它。
+
+    存在理由：`power_states_a800.json` 的 `S_process_start` 是**另一次会话**的进程启动值
+    48.53 W，而 canonical 采用进程退出后的 45.67 W。本函数此前优先读产物，于是
+    flexibility_curve 的占空比行全部建在旧地板上（比正确值高 5.9%），
+    与 `eval/shiftability.py`（用 canonical）**互不一致**，论文里不得不为此写一段道歉。
+    现在地板只认一处：`eval/canonical.py`。产物里的值仍如实带回（`raw`），
+    并在 `floor_source` 里标明用了哪个。
+    """
+    from eval import canonical as C
+
+    idle = float(C.POWER_STATES_W["idle_serving_W"])
+    floor = float(C.POWER_STATES_W["floor_W"])
+    out = {"idle_W": idle, "floor_W": floor, "floor_source": "canonical"}
     if path is None or not path.exists():
-        return {"idle_W": DEFAULT_IDLE, "floor_W": DEFAULT_PSLEEP}
+        return out
     d = json.loads(path.read_text(encoding="utf-8"))
     st = d.get("states", {})
-    idle = st.get("S_loaded", {}).get("power_W_median") or DEFAULT_IDLE
-    floor = st.get("S_process_start", {}).get("power_W_median") or DEFAULT_PSLEEP
-    return {"idle_W": float(idle), "floor_W": float(floor), "raw": d}
+    out["raw"] = d
+    art_floor = st.get("S_process_start", {}).get("power_W_median")
+    if art_floor is not None:
+        out["artifact_floor_W"] = float(art_floor)
+        if abs(float(art_floor) - floor) > 0.5:
+            out["floor_note"] = (f"产物里的 S_process_start={art_floor:.2f} W 属另一会话，"
+                                 f"已按 canonical 的 {floor:.2f} W 计算")
+    return out
 
 
 def load_wake(path: Path | None) -> dict:

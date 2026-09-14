@@ -43,6 +43,35 @@ P_CURVE = ROOT / "data/results/flexibility_curve.csv"
 P_FULL_LOG = ROOT / "casb-real/power_log_load.csv"
 P_BRIDGE_LOG = ROOT / "casb-real/measurements_dsa_triton/2026-09-09T065715Z/power_log.csv"
 
+# 四个**尚未执行**的实验的产物路径（见 EXPERIMENTS.md）。
+# 它们现在不存在，因此 loader 一律返回 None，而不是给默认值——「未跑」必须是一个
+# 可被判定的状态，不能悄悄退化成某个常量。任何分析脚本读到 None 都必须报错退出。
+P_LOAD_REGIME = ROOT / "data/results/load_regime_a800.json"    # E1 σ(λ) 相图
+P_NODE_POWER = ROOT / "data/results/node_power_a800.json"      # E2 节点级功耗
+P_VLLM_LEVERS = ROOT / "data/results/vllm_levers_a800.json"    # E3 vLLM 层级
+P_REPEAT = ROOT / "data/results/repeat_a800.json"              # E4 可重复性
+
+PENDING_EXPERIMENTS = {
+    "E1": {"path": P_LOAD_REGIME, "question": "σ(λ)：λ* 以上碳信号是否开始起作用"},
+    "E2": {"path": P_NODE_POWER, "question": "门控节省在节点级还剩多少（主机功耗）"},
+    "E3": {"path": P_VLLM_LEVERS, "question": "层级表在 continuous batching 下是否成立"},
+    "E4": {"path": P_REPEAT, "question": "把 §4.5 的「不可分辨」换成实测 CI"},
+}
+
+
+def load_experiment(name: str) -> dict | None:
+    """读某个待跑实验的产物；**没跑过就返回 None**，绝不回退到常量。
+
+    `tests/test_paper_boundaries.py` 用 PENDING_EXPERIMENTS 的路径是否存在来判断
+    EXPERIMENTS.md 的进度表该不该还写「未跑」。
+    """
+    import json as _json
+
+    meta = PENDING_EXPERIMENTS[name]
+    if not meta["path"].exists():
+        return None
+    return _json.loads(meta["path"].read_text(encoding="utf-8"))
+
 # ---------------------------------------------------------------------------
 # 2. 负载相位校正后的功耗 —— 权威口径
 #
@@ -207,9 +236,17 @@ CLOSED_LOOP = {
 #
 # 同一轨迹窗口（偏移 746h，6 模拟小时，λ=4，满批 32768 token）扫 D。
 # 两个反直觉结果：
-#   1. **碳选择与总碳反向**：D 越小，token 加权唤醒碳强度越低（−17.7% @ D=0.5h），
-#      但总 gCO2/1Mtok 更差（436.26 vs 387.10）——短 D 意味着频繁小批，冷启动摊不回来。
+#   1. **碳选择与总账反向**：D 越小，token 加权唤醒碳强度越低（−17.7% @ D=0.5h），
+#      而每 token 的 gCO2 更差（436.26 vs 387.10）。
 #   2. **上一轮的 5.1% 优势没有复现**：本窗口上最好只有 −0.6%（D=6h，基本持平）。
+#
+# ⚠️ 对第 1 条的**读法已更正**（PAPER.md §5.5、LEVER_AUDIT §E.7）：固定视界上的
+# **总能耗几乎相同**（991 488 vs 993 793 J，差 0.23%），差别全在**完成度**——
+# D=0.5h 那一轮少服务 11.4% 的 token（76 544 vs 86 400），同样的待机摊在更少的活上。
+# 按统一 token 目标折算后，整条扫描的能耗只差 0.37%（990 092 ↔ 993 793 J），
+# 而碳选择改进了 17.7%。所以正确结论是「选择改进 17.7%，总账只动 0.37%」，
+# 即 σ 上限的直接体现，而不是「选择让总账更差」。
+# 下面的原始值不动（它们是实测产物），仅在读法上标注。
 DEADLINE_SWEEP = {
     "horizon_h": 6.0, "lam": 4.0, "trace_offset_h": 746, "compression": 240.0,
     "baseline_weighted_wake_carbon": 125.3,
@@ -233,8 +270,12 @@ DEADLINE_SWEEP = {
          "J_per_token": 11.4594, "gco2_per_mtok": 386.13,
          "weighted_wake_carbon": 124.5, "vs_baseline": -0.006},
     ],
-    # 碳选择（唤醒碳强度）与总账（gCO2/token）在本配置下**反向**：
-    # 想选到更干净的时段，就得用更短的 D、更频繁的小批，而冷启动的开销更大。
+    # 碳选择（唤醒碳强度）与 per-token 总账在本配置下**反向**（原始产物如此）。
+    # ⚠️ 但这条反向**不是**「短 D 的代价」：见本段上方的说明——固定视界上的总能耗只差
+    # 0.23%，差异来自完成度（D=0.5h 少服务 11.4% 的 token）。这里的实测能量也不支持
+    # 「冷启动摊不回来」：d0.5 的 E_active = 9364 J **低于** duty 的 9834 J，
+    # 其总碳 33.393 g 也**低于** duty 的 33.445 g。标记保留，仅表示 per-token 口径下的
+    # 原始关系，供 test_canonical 的守卫钉住产物。
     "carbon_selection_and_total_anticorrelated": True,
     # 上一轮 12h 窗口上观察到的 5.1% 优势**未复现**。
     "round2_advantage_replicated": False,

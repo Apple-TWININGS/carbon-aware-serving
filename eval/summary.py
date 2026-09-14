@@ -113,7 +113,8 @@ def section_flexibility() -> None:
                   f"{r['batch_gco2_per_mtok']:>10.1f}"
                   f"{r['full_gco2_per_mtok']:>10.1f}{r['total_saving']:>8.1%}")
     print("\n  机制切换发生在 D ≈ 45 s（= 3·T_wake）：以下 batch 主导，以上占空比主导。")
-    print("  24 h 的时间选择通道只多贡献约 0.1 个百分点，因为它只乘在 Δe 上。")
+    print("  24 h 的时间选择通道只多贡献约 0.06 个百分点（0.4 gCO2/1Mtok）：")
+    print("  c* 只乘在可搬移的那部分能量上（常开时即 Δe，占总能耗 0.198%）。")
     print("  来源: eval/flexibility_curve.py, data/results/flexibility_curve.csv")
 
 
