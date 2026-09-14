@@ -163,17 +163,34 @@ def main() -> int:
     ap.add_argument("--out", default="/root/autodl-tmp/lever_audit/closed_loop.json")
     args = ap.parse_args()
 
-    carbon = load_trace(args.trace)
-    off_pts = int(args.trace_offset_h * 3600.0 / 1800.0)
-    carbon = carbon[off_pts:]
-    if len(carbon) < 2:
-        raise SystemExit("轨迹偏移超出范围")
-    c_lo = statistics.quantiles(carbon, n=100)[int(args.carbon_q * 100) - 1]
-    c_mean = statistics.fmean(carbon)
+    DT_SIM = 1800.0
     H_sim = args.horizon_h * 3600.0
     C = args.compression
     H_real = H_sim / C
-    DT_SIM = 1800.0
+
+    carbon = load_trace(args.trace)
+    off_pts = int(args.trace_offset_h * 3600.0 / DT_SIM)
+    carbon = carbon[off_pts:]
+    if len(carbon) < 2:
+        raise SystemExit("轨迹偏移超出范围")
+
+    # ⚠️ 统计口径必须限定在**视界窗口**内，不能是「偏移 → 轨迹末尾」。
+    #
+    # 此前这里直接对 `carbon`（偏移之后直到轨迹末尾）求 mean/分位数，于是：
+    #   · c_mean 成了视界之外的长期均值，而待机碳项
+    #       C_standby = P_floor·(H_sim − ON_real)·c_mean/J_PER_KWH
+    #     用的正是它 —— 物理上待机只铺满视界，必须用视界内均值。
+    #     实测（偏移 1995h / 24h）：记录值 119.01 vs 视界真值 109.81，**偏高 8.4%**，
+    #     直接传导到 gCO2/Mtok（388.40 应为 358.5 量级）。
+    #   · c_lo（scale_to_zero 的唤醒阈值）也一并失真：85.00 vs 视界 q35 = 49.15。
+    # 注：循环查表仍用 `carbon`（含视界之后的排空阶段），只有统计改用 `carbon_win`，
+    # 这样修复不改变排空阶段的行为，只纠正账目口径。
+    h_pts = int(round(H_sim / DT_SIM))
+    carbon_win = carbon[:h_pts] if h_pts >= 2 else carbon
+    c_lo = statistics.quantiles(carbon_win, n=100)[int(args.carbon_q * 100) - 1]
+    c_mean = statistics.fmean(carbon_win)
+    # 如实记录另一个口径，便于审计时直接看到差异，而不是靠事后复算。
+    c_mean_remainder = statistics.fmean(carbon)
 
     # 一个满批对应的请求数与 token 数
     batch_tokens = MAX_BATCH * TOKENS_PER_REQ
@@ -186,8 +203,9 @@ def main() -> int:
           f"压缩 {C:.0f}×  → 真实时长 {H_real:.0f}s")
     print(f"  真实到达率 {args.lam * C:.0f} tok/s；总 token "
           f"{args.lam * H_sim:.0f}")
-    print(f"  碳轨迹 mean={c_mean:.1f}  阈值(q={args.carbon_q:.2f})={c_lo:.1f} gCO2/kWh"
-          f"  起点偏移 {args.trace_offset_h:.0f}h")
+    print(f"  碳轨迹 mean={c_mean:.1f}（视界窗口内）  阈值(q={args.carbon_q:.2f})={c_lo:.1f} gCO2/kWh"
+          f"   [对照：偏移→末尾 mean={c_mean_remainder:.1f}]")
+    print(f"  起点偏移 {args.trace_offset_h:.0f}h")
     print(f"  截止期 {args.deadline_h:.0f} 模拟小时；满批 {batch_tokens} token\n",
           flush=True)
 
@@ -412,9 +430,18 @@ def main() -> int:
         "compression": C, "real_s": time.time() - t0,
         "trace_offset_h": args.trace_offset_h,
         "deadline_h": args.deadline_h, "carbon_q": args.carbon_q,
+        # 异质 deadline 的配置要记全，否则事后无法从产物判断某个配置到底跑的是什么
+        # （早期产物只记了 deadline_h，判定「对照是否真的不同」只能退回行为证据）。
+        "urgent_frac": args.urgent_frac,
+        "deadline_urgent_h": args.deadline_urgent_h,
+        "deadline_patient_h": args.deadline_patient_h,
         "tokens_served": tokens, "tokens_target": args.lam * H_sim,
         "cycles": len(cycles), "cycle_detail": cycles, "timeline": timeline,
+        # c_mean 是**视界窗口**均值（待机碳项的物理口径）；
+        # c_mean_remainder 是「偏移→轨迹末尾」均值，仅留存作审计对照，不得用于结论。
         "carbon_mean": c_mean, "carbon_threshold": c_lo,
+        "carbon_mean_remainder": c_mean_remainder,
+        "carbon_basis": "horizon_window",
         "measured": {                       # (a) 压缩跑内的真实观测
             "E_total_J": e_total, "E_active_J": e_active, "E_idle_J": e_idle,
             "active_s": active_s, "duty": active_s / max(time.time() - t0, 1e-9),

@@ -43,7 +43,8 @@ def main() -> int:
     p_floor = C.POWER_STATES_W["floor_W"]
     p_active = interp(sweep["points"], BATCH)["load_W"]
     thr = interp(sweep["points"], BATCH)["tok_per_s"]
-    wake_J = C.WAKE["extra_J"]
+    # 注意：这里不再从 C.WAKE 取唤醒代价。"完全断电"必须用 L0_fresh 的层级，
+    # 详见配置 4 处的说明。
 
     # 24h 灵活性下的 c*
     from eval.elasticity import c_star
@@ -76,8 +77,20 @@ def main() -> int:
     configs.append(("GPU 空闲占空比", e_duty, shift_duty, e_duty - shift_duty))
 
     # --- 配置 4：完全断电（假设 standby -> 0）---
-    e_off = p_active / thr + wake_J / (LAM * 3600.0)
-    configs.append(("完全断电（假设 standby=0）", e_off, e_off, 0.0))
+    #
+    # ⚠️ 这里此前有两个口径错误，均已修正（见 scripts/formula_audit.py 的 C2/C3）：
+    #
+    #  (1) 唤醒摊薄周期。原来写 `wake_J / (LAM * 3600.0)`，隐含「每小时唤醒一次」，
+    #      即每次摊到 14400 token = **56.25 个 B=256 的批**。而同一张表里的占空比配置
+    #      用的周期是 B/LAM = 256/4 = 64 s，也就是每 256 token 唤醒一次。两者必须同口径，
+    #      否则唤醒代价被低估 56.2×（0.00745 vs 0.4191 J/tok）。
+    #
+    #  (2) 唤醒层级。「完全断电」只能经**进程退出**才能回地板 —— 这一点由
+    #      measure_context_residual 实测确认（持 CUDA 上下文残留 20.98 W，进程内无法回收）。
+    #      那对应 L0_fresh 的 165.9 J，而不是 C.WAKE（= L1_inproc，进程内重建上下文）的 107.3 J。
+    #      用错层级会再低估 55%。
+    e_off = p_active / thr + C.WAKE_TIERS["L0_fresh"]["E_extra_J"] / BATCH
+    configs.append((f"完全断电(standby=0,每B={BATCH}唤醒)", e_off, e_off, 0.0))
 
     t_act = 1.0 / thr
     c_s = c_star(vals, 1800.0, t_act, 86400.0)
@@ -88,8 +101,10 @@ def main() -> int:
     print(f"  {'配置':<26}{'E/N J/tok':>12}{'可搬移 J/tok':>14}"
           f"{'σ':>9}{'实际节省':>11}")
     print("  " + "-" * 72)
+    sigma_by_name: dict[str, float] = {}
     for name, e_total, e_shift, e_imm in configs:
         sigma = e_shift / e_total if e_total > 0 else 0.0
+        sigma_by_name[name] = sigma
         realised = (1 - c_s / c_bar) * sigma
         print(f"  {name:<26}{e_total:>12.4f}{e_shift:>14.4f}"
               f"{sigma:>8.2%}{realised:>11.2%}")
@@ -110,7 +125,20 @@ def main() -> int:
                    "几乎全部能量可搬移")
         print(f"  {target:>9.0%}{need:>12.1%}{meaning:>40}")
 
-    print("\n  → 要拿到 10% 以上，σ 必须 >28%；而当前所有配置的 σ 都 <0.4%。")
+    # ⚠️ 这两句此前**写死**为「当前所有配置的 σ 都 <0.4%」，但与上面的表矛盾：
+    #     「常开 + 不凑批 (B=1)」实测 12.29%，「完全断电」按构造就是 100%。
+    #     真正成立、也正是本仓库论点所需的，是「**凑批之后**的常开配置 σ <0.4%」——
+    #     那是能效最好的常开配置，也正是需要被撬动的那个。
+    #     结论文本不能说得比表更满，故改为按实测值生成（scripts/formula_audit.py
+    #     的 C1 检查专门守这一点）。
+    batched = sigma_by_name[f"常开 + B={BATCH}"]
+    duty = sigma_by_name["GPU 空闲占空比"]
+    unb = sigma_by_name["常开 + 不凑批 (B=1)"]
+    print(f"\n  → 要拿到 10% 以上，σ 必须 >{0.10 / (1 - c_s / c_bar):.0%}；"
+          f"而**凑批后的常开** σ 只有 {batched:.2%}，GPU 空闲占空比也只有 {duty:.2%}。")
+    print(f"     （不凑批 (B=1) 时 σ 是 {unb:.2%}，看着大得多，但那是**分母被撑大**的假象："
+          f"其吞吐只有 B={BATCH} 的 {b1['tok_per_s'] / thr:.1%}，")
+    print(f"       E/N 涨到 {configs[0][1]:.4f} J/tok。可搬移的绝对量并没有变多。）")
     print("     差距不在调度算法，在**standby 能不能被门控**。")
     return 0
 
