@@ -144,6 +144,20 @@ def main() -> int:
                          "eval/pick_trace_window.py")
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--deadline-h", type=float, default=6.0, help="请求最大等待（模拟小时）")
+    # ---- 异质 deadline（默认关闭，保持与既有结果可比）----
+    #
+    # 动机：第 3 轮的截止期扫描发现「碳选择与总账反向」——D 越小唤醒碳强度选得越好，
+    # 但总 gCO2/token 更差（短 D = 频繁小批 = 冷启动摊不回来）。
+    #
+    # 那个反相关的机制是：**同一批工作既要等低碳、又要摊薄冷启动**，两个目标绑在
+    # 同一根绳上。若把到达分成两类——急件 deadline 短、慢件 deadline 长——就有机会
+    # 解耦：急件走小批立即发（不挑碳），慢件攒大批等低碳（挑碳）。
+    #
+    # 本组参数测的正是这个假设能否翻正上面的负结果。
+    ap.add_argument("--urgent-frac", type=float, default=0.0,
+                    help="到达中「急件」的 token 占比；0 = 关闭（均质，与既有结果可比）")
+    ap.add_argument("--deadline-urgent-h", type=float, default=0.5)
+    ap.add_argument("--deadline-patient-h", type=float, default=6.0)
     ap.add_argument("--carbon-q", type=float, default=0.35,
                     help="scale_to_zero 的碳强度分位阈值")
     ap.add_argument("--out", default="/root/autodl-tmp/lever_audit/closed_loop.json")
@@ -189,6 +203,7 @@ def main() -> int:
     # 两次运行结果完全相同。这个 bug 正是靠"两个策略结果一模一样"暴露出来的。
     # 现在用真正的 FIFO：age 取自队列头部那个分块的到达时刻。
     from collections import deque
+    # 每个分块 = [到达模拟时刻, 自己的截止期(sim), token 数, 是否急件]
     queue: deque[list[float]] = deque()
     q_tokens = 0.0
     served = 0
@@ -196,6 +211,9 @@ def main() -> int:
     timeline: list[dict] = []
     last_sim = 0.0
     last_log = -1e9
+    hetero = args.urgent_frac > 0.0
+    d_urgent = args.deadline_urgent_h * 3600.0
+    d_patient = args.deadline_patient_h * 3600.0
 
     while True:
         t_real = time.time() - t0
@@ -216,12 +234,24 @@ def main() -> int:
         # 到达在视界处停止；之后只是把积压排空。这样两个策略服务同样的 arrival 总数。
         arrived = args.lam * dt_sim if t_sim <= H_sim else 0.0
         if arrived > 0:
-            queue.append([t_sim, arrived])
+            if hetero:
+                # 按占比切出「急件」与「慢件」两股到达流，各带自己的截止期
+                urgent = arrived * args.urgent_frac
+                if urgent > 0:
+                    queue.append([t_sim, t_sim + d_urgent, urgent, 1.0])
+                if arrived - urgent > 0:
+                    queue.append([t_sim, t_sim + d_patient, arrived - urgent, 0.0])
+            else:
+                queue.append([t_sim, t_sim + deadline_sim, arrived, 0.0])
             q_tokens += arrived
         pending = q_tokens
         idx = min(int(t_sim / DT_SIM), len(carbon) - 1)
         c_now = carbon[idx]
         age = (t_sim - queue[0][0]) if queue else 0.0
+        # 最紧迫的余量：负值表示已经超期
+        slack = min((blk[1] - t_sim) for blk in queue) if queue else float("inf")
+        # 急件积压（异质模式下才有意义）
+        urg_tokens = sum(blk[2] for blk in queue if blk[3] == 1.0) if hetero else 0.0
 
         if pending > 0 and t_sim - last_log >= H_sim / 40:
             last_log = t_sim
@@ -244,14 +274,33 @@ def main() -> int:
             deadline_hit = age >= deadline_sim
             batch_full = pending >= batch_tokens
             draining = t_sim > H_sim
+            # 唤醒后**服务多少**，与「为何唤醒」绑定。
+            # 第一版不管为什么醒都服务整条队列，结果急件每 0.8h 逼出一次唤醒、
+            # 每次都把慢件一起抽干 —— 慢件永远攒不起来，异质 deadline 退化成
+            # 「短 D 小批」，唤醒碳强度反而更脏（实测 121/166/175/164）。
+            # 现在：急件驱动的唤醒**只走急件**，慢件留在队列里继续等低碳。
+            serve_urgent_only = False
             if draining:
                 wake = True
+            elif hetero:
+                if slack <= 0:
+                    wake = True
+                    serve_urgent_only = urg_tokens < pending - 1e-9
+                elif urg_tokens >= batch_tokens and c_now <= c_lo:
+                    wake = True                      # 急件够批且碳低 → 一起走
+                elif urg_tokens >= batch_tokens and slack <= d_urgent * 0.5:
+                    wake = True
+                    serve_urgent_only = True         # 急件等不下去了，只放急件
+                elif pending >= batch_tokens and c_now <= c_lo:
+                    wake = True                      # 只剩慢件，等到了低碳
             elif args.policy == "always_on_duty":
                 wake = batch_full or deadline_hit
             else:
                 wake = (batch_full and c_now <= c_lo) or deadline_hit
         if wake:
-            n_req = int(pending // TOKENS_PER_REQ)
+            # 要服务的 token 数：急件驱动的唤醒只放急件，其余情况放全部
+            want = urg_tokens if serve_urgent_only else pending
+            n_req = int(want // TOKENS_PER_REQ)
             n_req = max(1, min(n_req, 4096))
             w0 = time.time()
             p = subprocess.run([sys.executable, __file__, "--worker", str(n_req),
@@ -263,19 +312,34 @@ def main() -> int:
                 if line.startswith("@@WORKER@@"):
                     got = int(line[len("@@WORKER@@"):])
             if got == 0:
-                print(f"  [warn] worker 未产出: {p.stderr.strip()[-200:]}")
+                print(f"  [warn] worker 未产出: {p.stderr[-200:]}")
             produced = got * TOKENS_PER_REQ
             served += produced
-            # 从队头消费（FIFO）
+            # FIFO 消费。分块结构是 [到达时刻, 截止期, token 数, 是否急件]，
+            # **token 数在索引 2**。
+            #
+            # ⚠️ 这里踩过一次坑：改分块结构时忘了同步改消费逻辑，于是 `blk[1]`
+            # 被当成 token 数消费——而那已经是截止期。结果每次服务后该块的截止期
+            # 被写坏、块永远不被弹出（因为 blk[1] 不会降到 0），`slack` 随之变成
+            # 垃圾值。表现是「跑得通、结果看着合理，但 deadline 逻辑是坏的」。
             left = float(produced)
-            while left > 0 and queue:
-                blk = queue[0]
-                take = min(blk[1], left)
-                blk[1] -= take
+            keep: deque[list[float]] = deque()
+            while queue:
+                blk = queue.popleft()
+                if left <= 1e-9:
+                    keep.append(blk)
+                    continue
+                if serve_urgent_only and blk[3] != 1.0:
+                    keep.append(blk)                 # 慢件原样留下继续攒
+                    continue
+                take = min(blk[2], left)
+                blk[2] -= take
                 left -= take
                 q_tokens -= take
-                if blk[1] <= 1e-9:
-                    queue.popleft()
+                if blk[2] > 1e-9:
+                    keep.append(blk)                 # 没取完，留回队头
+            keep.extend(queue)
+            queue = keep
             sim_start = (w0 - t0) * C
             sim_end = (w1 - t0) * C
             cyc = {"cycle": len(cycles), "real_s": w1 - w0,
