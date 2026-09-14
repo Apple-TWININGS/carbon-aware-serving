@@ -49,7 +49,16 @@ DOCS.append(ROOT / "README.md")
 
 
 def read(p: Path) -> str:
-    return p.read_text(encoding="utf-8")
+    """读文本并**统一换行为 \\n**。
+
+    ⚠️ 必须归一化。本仓库在 Windows 上检出时是 CRLF，段落分隔符实际是
+    `\\r\\n\\r\\n`，而 `paragraph_context` 用 `"\\n\\n"` 切段——匹配不到就返回 -1，
+    段落退化成**整个文件**，守卫随之形同虚设（整个文件里当然能找到「旧口径」这类词）。
+
+    这个 bug 只有端到端反向对照（scripts/verify_ci_gate.py）能抓到：
+    在内存里拼接字符串时用的是 `\\n`，逻辑看着完全正常。
+    """
+    return p.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 # 章节级豁免：标题里带这些词的章节整体视为「更正语境」
@@ -67,8 +76,24 @@ def retraction_zones(text: str) -> list[tuple[int, int]]:
     区间必须延伸到**同级或更高级**的下一个标题，否则 `### 6.1` 这样的子标题会把
     区间切断，导致同一节后半部分的数字被判为泄漏。
     """
-    heads = [(m.start(), len(m.group(1)), m.group(0))
-             for m in re.finditer(r"^(#{1,4}) (.*)$", text, re.MULTILINE)]
+    # ⚠️ 必须**跳过围栏代码块**。代码块里的 shell 注释以 `# ` 开头，
+    # 会被标题正则误认为 Markdown 标题，从而把归档区间错误地截断。
+    # 实测踩过：RESULTS_PAPER.md 里 ``# --out /tmp/r.csv --power-full 178.1``
+    # 被当成一级标题，导致后面真正泄漏的数字落到区间之外。
+    heads: list[tuple[int, int, str]] = []
+    in_fence = False
+    offset = 0
+    for raw in text.splitlines(keepends=True):
+        stripped = raw.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            offset += len(raw)
+            continue
+        if not in_fence:
+            m = re.match(r"^(?:>\s*)?(#{1,4}) (.*)$", raw.rstrip("\n"))
+            if m:
+                heads.append((offset, len(m.group(1)), m.group(0)))
+        offset += len(raw)
     zones: list[tuple[int, int]] = []
     for i, (start, level, title) in enumerate(heads):
         if not RETRACTION_HEADING.search(title):
@@ -95,6 +120,24 @@ def has_marker(ctx: str) -> bool:
     return any(k in low for k in CONTEXT_MARKERS_LOWER)
 
 
+def paragraph_context(text: str, pos: int) -> str:
+    """取 pos 所在的**段落**（以空行为界），而不是固定字符窗口。
+
+    ⚠️ 这里曾经用 ±400 字符的固定窗口，被反向对照（scripts/verify_ci_gate.py）
+    证明是**假守卫**：往 README **末尾**追加「实测满载功耗 178.1W，bridge 158.7W」
+    时测试仍然全绿——因为末尾的诚实边界段里恰好有「旧口径」一词，落在 400 字符
+    窗口内，于是任何贴在那里的数字都被误判成「已标注」。
+
+    段落级才是正确粒度：一个数字是否被如实标注，取决于**它自己那句话**，
+    而不是它附近几百字里恰好出现过某个词。
+    """
+    start = text.rfind("\n\n", 0, pos) + 2
+    end = text.find("\n\n", pos)
+    if end == -1:
+        end = len(text)
+    return text[start:end]
+
+
 @pytest.mark.parametrize("path", DOCS, ids=lambda p: p.name)
 def test_superseded_numbers_have_correction_context(path: Path) -> None:
     if not path.exists():
@@ -106,10 +149,10 @@ def test_superseded_numbers_have_correction_context(path: Path) -> None:
         for m in re.finditer(re.escape(token), text):
             if in_zone(m.start(), zones):
                 continue
-            ctx = text[max(0, m.start() - 400):m.start() + 400]
-            if not has_marker(ctx):
-                line = text[:m.start()].count("\n") + 1
-                leaks.append(f"  {path.name}:{line} 出现 {token!r} —— {why}")
+            if has_marker(paragraph_context(text, m.start())):
+                continue
+            line = text[:m.start()].count("\n") + 1
+            leaks.append(f"  {path.name}:{line} 出现 {token!r} —— {why}")
     assert not leaks, "旧口径数字出现在无更正语境处：\n" + "\n".join(leaks)
 
 

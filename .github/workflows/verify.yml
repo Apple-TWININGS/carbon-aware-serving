@@ -1,0 +1,81 @@
+name: verify
+
+# 卡口的目的很具体：让「同一批数字被手抄到多处、修正只改了一两份」这类漂移
+# **一推就红**。本仓库为此栽过好几次——README 说 full = 178.1 W、回放脚本说
+# 189.36 W，两者都自称实测；地板常量在脚本里是 45.67、在 canonical 里是 48.53。
+# 这些都不是靠人眼看出来的，是靠 tests/ 里的重算断言抓出来的。
+#
+# 因此 CI 必须做两件事：
+#   1. 跑全部测试
+#   2. **不允许静默跳过** —— 凭据缺失必须是失败，不是 skip
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # torch 用 CPU wheel（约 200 MB）；tests/ 里的 torch 导入有 HAVE_TORCH
+          # 守护并带 numpy 替身，但装了它才能让 test_torch_matches_numpy 真正执行，
+          # 否则那条会静默空跑。
+          python -m pip install numpy pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: "Guard: every evidence artifact is present"
+        # 先做一次显式存在性检查。tests/ 里也有断言版本，但那要等 pytest 收集完；
+        # 这一步让「证据被删」以最直白的方式失败并指名文件。
+        run: |
+          missing=0
+          for f in \
+            casb-real/power_log_load.csv \
+            casb-real/power_log_dsa_triton.csv \
+            data/carbon/uk_2024_full.csv \
+            data/results/sweep_ext_a800.json \
+            data/results/power_states_a800.json \
+            data/results/wake_cost_a800.json \
+            data/results/consolidation_a800.json \
+            data/results/coldstart_a800.json \
+            data/results/context_residual_a800.json \
+            data/results/flexibility_curve.csv \
+            data/results/cl_duty_a800.json \
+            data/results/cl_stz_a800.json \
+            data/results/deadline_sweep_a800.json \
+            LEVER_AUDIT.md PAPER.md README.md
+          do
+            if [ ! -f "$f" ]; then echo "::error::missing evidence: $f"; missing=1; fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          echo "all evidence present"
+
+      - name: "Guard: no test may skip"
+        # 这条是本次加卡口时特意补的。本仓库有 13 处 pytest.skip 依赖凭据存在；
+        # 若某天凭据没了，那些测试会**静默跳过**，卡口看着是绿的但其实什么都没查。
+        # 因此显式要求 skipped == 0。
+        run: |
+          python -m pytest tests/ -q -rs \
+            | tee pytest.out
+          if grep -qE '[0-9]+ skipped' pytest.out; then
+            echo "::error::有测试被 skip——卡口形同虚设，见上面的 -rs 原因"
+            exit 1
+          fi
+
+      - name: Upload pytest output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-output
+          path: pytest.out
+          if-no-files-found: ignore

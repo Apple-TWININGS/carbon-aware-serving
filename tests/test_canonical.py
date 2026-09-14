@@ -36,9 +36,16 @@ def loaded_mean(path: Path, thr: float = C.IDLE_THR_RAW_W) -> float:
     ("bridge", C.P_BRIDGE_LOG),
 ])
 def test_load_phase_matches_raw_logs(mode: str, path: Path) -> None:
-    """负载段均值必须能从原始日志重算出来（0.01 W 容差）。"""
+    """负载段均值必须能从原始日志重算出来（0.01 W 容差）。
+
+    **这里不能 skip。** 两条日志都已入库，因此「文件不在本机」只可能意味着
+    检出不完整或有人删了证据——那是**失败**，不是可跳过的情形。
+    在 CI 上静默跳过，等于这个守卫根本不存在。
+    """
     if not path.exists():
-        pytest.skip(f"原始日志不在本机: {path}")
+        pytest.fail(
+            f"原始功耗日志缺失: {path}——它已入库，缺了说明检出不完整或证据被删"
+        )
     recomputed = loaded_mean(path)
     assert recomputed == pytest.approx(C.LOAD_PHASE_RAW_W[mode], abs=0.01), (
         f"{mode}: canonical 写的是 {C.LOAD_PHASE_RAW_W[mode]:.2f} W，"
