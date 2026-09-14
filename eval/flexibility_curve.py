@@ -48,8 +48,13 @@ except ImportError:  # 直接以脚本运行
 ROOT = Path(__file__).resolve().parents[1]
 J_PER_KWH = 3.6e6
 
-# 默认的功率态 / 唤醒代价（A800 PCIe 实测，见 data/results/*_a800.json）
-DEFAULT_PSLEEP = 48.53
+# 回退用的功率态 / 唤醒代价（正常路径会从 data/results/*_a800.json 读取）。
+#
+# ⚠️ DEFAULT_PSLEEP 曾长期写成 48.53 —— 那是另一次测量会话的值，canonical 已定为
+# 45.67（进程退出后实测），两者相差 2.86 W。同**一个物理量在仓库里有两个值**，
+# 正是本会话反复出事故的根源。由 tests/test_canonical.py::test_physical_duplicates_
+# match_canonical 守卫，任何一处再漂移都会立刻变红。
+DEFAULT_PSLEEP = 45.67
 DEFAULT_IDLE = 68.98
 DEFAULT_TWAKE = 8.72
 DEFAULT_EWAKE = 107.3

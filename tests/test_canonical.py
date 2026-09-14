@@ -286,22 +286,93 @@ def test_compression_projection_formula() -> None:
     assert d["projected"]["why_wrong"], "被证否的旧口径必须在产物里说明原因"
 
 
-def test_remote_floor_matches_canonical() -> None:
-    """远端脚本里的地板常量必须与 canonical 一致。
+def test_remote_floor_constants_match_canonical() -> None:
+    """**所有**远端脚本里的地板常量必须与 canonical 一致。
 
-    远端的 serve_closed_loop.py 无法 import 本地 canonical，只能写常量。
-    这类"远程副本"正是本仓库反复漂移的来源：脚本曾写 45.67 而 canonical 写 48.53，
-    闭环折算相差 24.9 gCO2/1Mtok。用文本比对把两者钉在一起。
+    远端脚本无法 import 本地 canonical，只能写常量。这类「远程副本」正是本仓库
+    反复漂移的来源——一次自检发现 4 个脚本仍写着 48.53，而 canonical 已是 45.67：
+
+        remote/measure_coldstart.py            def energy(..., floor_W = 48.53)
+        remote/measure_coldstart_variants.py   FLOOR_W = 48.53
+        remote/measure_fast_wake.py            FLOOR_W = 48.53
+        remote/measure_wake_cost.py            floor = 48.53
+
+    单点守卫（只查 serve_closed_loop.py）抓不到它们，所以这里改成**扫整个 remote/**。
+    每个脚本各自测自己的地板才是彻底做法，但在那之前至少要让它们不许互相矛盾。
     """
     import re
 
-    src = (ROOT / "remote/serve_closed_loop.py").read_text(encoding="utf-8")
-    m = re.search(r"^\s*floor_W = ([\d.]+)", src, re.MULTILINE)
-    assert m, "serve_closed_loop.py 里找不到 floor_W 常量定义"
-    assert float(m.group(1)) == pytest.approx(C.POWER_STATES_W["floor_W"], abs=1e-6), (
-        f"远端 floor_W = {m.group(1)}，canonical = "
-        f"{C.POWER_STATES_W['floor_W']}——两者必须一致"
+    expect = C.POWER_STATES_W["floor_W"]
+    # 覆盖四种写法：FLOOR_W = x / floor_W = x / floor = x / floor_W: float = x
+    # ⚠️ 第一版漏了裸 `floor`（measure_wake_cost.py 用的是这个名字），
+    # 于是计数断言先于不匹配断言触发——反向对照红了，但红在错的地方。
+    pat = re.compile(r"(?:^\s*(?:FLOOR_W|floor_W|floor)\s*=\s*"
+                     r"|floor_W:\s*float\s*=\s*)([\d.]+)", re.MULTILINE)
+    checked = 0
+    bad: list[str] = []
+    for p in sorted((ROOT / "remote").glob("*.py")):
+        src = p.read_text(encoding="utf-8")
+        for m in pat.finditer(src):
+            checked += 1
+            v = float(m.group(1))
+            if abs(v - expect) > 1e-6:
+                line = src[:m.start()].count("\n") + 1
+                bad.append(f"  {p.name}:{line}  {m.group(1)}  (canonical {expect})")
+    assert checked >= 5, (
+        f"只匹配到 {checked} 处地板常量（应 ≥5），正则可能失效了——"
+        f"**守卫失效比守卫报错更危险**，所以这里用计数兜底"
     )
+    assert not bad, "远端脚本的地板常量与 canonical 不一致：\n" + "\n".join(bad)
+
+
+# 其它必须与 canonical 保持一致的物理量：(显示名, 期望值, 正则——**必须带一个捕获组**)
+PHYSICAL_DUPLICATES: list[tuple[str, float, str]] = [
+    ("服务态空闲 W", C.POWER_STATES_W["idle_serving_W"],
+     r"^\s*(?:DEFAULT_IDLE|idle_W)\s*=\s*([\d.]+)"),
+    ("地板 W", C.POWER_STATES_W["floor_W"],
+     r"^\s*(?:DEFAULT_PSLEEP|floor|FLOOR_W)\s*=\s*([\d.]+)"),
+    ("full 吞吐 tok/s", C.THROUGHPUT_TOK_S["full"],
+     r"^\s*(?:FULL_TPS|TPS_FULL)\s*[,=]\s*([\d.]+)"),
+    ("bridge 吞吐 tok/s", C.THROUGHPUT_TOK_S["bridge"],
+     r"^\s*(?:DSA_TPS|TPS_BRIDGE)\s*[,=]\s*([\d.]+)"),
+    ("功耗计校准", C.CAL, r"^\s*CAL\s*=\s*([\d.]+)"),
+]
+
+
+def test_physical_duplicates_match_canonical() -> None:
+    """扫描仓库里「同一物理量的第二份拷贝」，逐类与 canonical 比对。
+
+    这是 scripts/audit_hardcoded.py 的**可执行版本**：审计器可以随时跑、给人看，
+    但只有测试才能保证它每次都被跑。
+
+    为什么值得守：本会话已因这类重复出过至少四次事故——
+      · 地板常量脚本写 45.67、canonical 写 48.53 → 闭环折算差 24.9 gCO2/1Mtok
+      · `DEFAULT_PSLEEP = 48.53` 在 flexibility_curve.py 里留了很久，那是废弃值
+      · 审计脚本在建立 CUDA 上下文前测空闲 → Δe 被高估 17%
+      · 文档里的旧数字被手抄到 4 处，修正只改了一两处
+    """
+    import re
+
+    bad: list[str] = []
+    checked = 0
+    for label, expect, pattern in PHYSICAL_DUPLICATES:
+        pat = re.compile(pattern, re.MULTILINE)
+        for d in ("eval", "remote", "scripts", "casb"):
+            for p in sorted((ROOT / d).rglob("*.py")):
+                if "__pycache__" in str(p) or p.name == "canonical.py":
+                    continue
+                src = p.read_text(encoding="utf-8")
+                for m in pat.finditer(src):
+                    checked += 1
+                    got = float(m.group(1))
+                    if abs(got - expect) > 1e-6:
+                        line = src[:m.start()].count("\n") + 1
+                        bad.append(f"  [{label}] {p.relative_to(ROOT)}:{line}  "
+                                   f"{got}  (canonical {expect})")
+    assert checked >= 6, (
+        f"只匹配到 {checked} 处物理量副本（应 ≥6）——正则失效会让这条守卫静默变空"
+    )
+    assert not bad, "物理量与 canonical 不一致：\n" + "\n".join(bad)
 
 
 def test_closed_loop_constants_match_artifacts() -> None:

@@ -41,7 +41,12 @@ import time
 from pathlib import Path
 
 QUERY = ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"]
-FLOOR_W = 48.53
+# 与 canonical.POWER_STATES_W["floor_W"] 一致（进程退出后实测 45.67 W）。
+# ⚠️ 此处曾写 48.53 —— 那是另一次测量会话的 S_process_start，偏高 2.86 W。
+# 同一物理量在仓库里存在两个值，正是本会话反复出事故的根源。
+# 远端脚本无法 import canonical，只能写常量，故由
+# tests/test_canonical.py::test_remote_floor_constants_match_canonical 守卫一致性。
+FLOOR_W = 45.67
 MODEL = "/root/autodl-tmp/models/Qwen2.5-7B-Instruct"
 SHM_MODEL = "/dev/shm/Qwen2.5-7B-Instruct"
 

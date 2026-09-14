@@ -110,7 +110,9 @@ def main() -> int:
         deltas[f"{a}→{b}"] = marks[b] - marks[a]
 
     # 能量：以「无上下文地板功率」为基线，只算**额外**付出的电
-    floor = 48.53
+    # 与 canonical.POWER_STATES_W["floor_W"] 一致（45.67 W）；此前写 48.53，
+    # 是另一次测量会话的值，偏高 2.86 W。由 test_remote_floor_constants 守卫。
+    floor = 45.67
     e_total = s.energy_since(base)
     t_wake = phases["t_first_token"]
     e_extra = e_total - floor * t_wake

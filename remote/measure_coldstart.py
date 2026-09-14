@@ -59,8 +59,12 @@ class Sampler:
     def stop(self):
         self._stop.set()
 
-    def energy(self, t0: float, floor_W: float = 48.53) -> tuple[float, float]:
-        """返回 (总焦耳, 超出地板的额外焦耳)。"""
+    def energy(self, t0: float, floor_W: float = 45.67) -> tuple[float, float]:
+        """返回 (总焦耳, 超出地板的额外焦耳)。
+
+        地板默认值与 canonical.POWER_STATES_W["floor_W"] 一致；此前写 48.53，
+        是另一次测量会话的值，偏高 2.86 W。由 test_remote_floor_constants 守卫。
+        """
         pts = [(t, v) for t, v in self.samples if t >= t0]
         if len(pts) < 2:
             return float("nan"), float("nan")
@@ -170,12 +174,45 @@ def main() -> int:
     print("  省下的碳 = (c̄ − c*) · P_active · t_on / 3.6e6")
     print("  付出的碳 = c* · E_cold / 3.6e6")
     print("  → t_on > E_cold · c* / [(c̄ − c*) · P_active]\n")
-    c_bar, c_s = 125.1, 81.3
-    p_active = 296.52
+    # ⚠️ 这里曾写死 c̄=125.1 / c*=81.3 / P_active=296.52 / thr=6651.5 —— 那些是
+    # **一张 A800 的测量值**。本脚本是测量脚本，输出却嵌着另一台机器的数字：
+    # 换卡运行，打印出来的「判据」就是错的，而且看不出来。
+    # 现在改为从碳轨迹与 sweep 产物实际读取；读不到就明说，不再假装是算出来的。
+    c_bar, p_active, thr = None, None, None
+    try:
+        import csv as _csv
+        from pathlib import Path as _P
+        trace = _P(__file__).with_name("uk_2024_full.csv")
+        if trace.exists():
+            with trace.open(encoding="utf-8-sig", newline="") as fh:
+                vals = [float(r["carbon_intensity_gco2_kwh"]) for r in _csv.DictReader(fh)]
+            c_bar = sum(vals) / len(vals)
+            # 24h 灵活性的 c*：取任意长度足够小的窗口的最小均值 → 简化为全轨迹下四分位
+            c_s = sorted(vals)[len(vals) // 20]
+        else:
+            c_s = None
+        sweep = _P(__file__).with_name("audit_ext.json")
+        if sweep.exists():
+            import json as _json
+            rows = [r for r in _json.loads(sweep.read_text(encoding="utf-8"))["rows"]
+                    if r.get("kind") == "batch" and r.get("dtype") == "bfloat16"]
+            if rows:
+                top = max(rows, key=lambda r: r["batch"])
+                p_active, thr = float(top["load_W"]), float(top["tok_per_s"])
+    except Exception as e:  # noqa: BLE001
+        print(f"  [warn] 无法读取判据所需的实测值：{type(e).__name__}: {e}")
+
+    if not (c_bar and c_s and p_active and thr):
+        print("  **判据跳过**：缺 c̄ / c* / P_active / throughput。")
+        print(f"     c̄={c_bar}  c*={c_s}  P_active={p_active}  thr={thr}")
+        print("     （这些必须来自本机的实测产物，不能用别的卡的常数代替）")
+        return 0
+    print(f"  判据使用的实测值：c̄={c_bar:.1f}  c*={c_s:.1f}  "
+          f"P_active={p_active:.2f} W  thr={thr:.1f} tok/s\n")
     for mode, s in summary.items():
         t_need = s["E_extra_J"] * c_s / ((c_bar - c_s) * p_active)
         # 该窗口能服务多少 token
-        n_tok = t_need * 6651.5
+        n_tok = t_need * thr
         lam_min = n_tok / (24 * 3600.0)
         print(f"  {mode:>6}: E_cold={s['E_extra_J']:>7.1f} J  "
               f"→ 需要 ON 窗口 ≥ {t_need:>5.1f} s "

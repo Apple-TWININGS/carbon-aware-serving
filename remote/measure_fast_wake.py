@@ -50,7 +50,10 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 QUERY = ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"]
-FLOOR_W = 48.53
+# 与 canonical.POWER_STATES_W["floor_W"] 一致（进程退出后实测 45.67 W）。
+# ⚠️ 此处曾写 48.53 —— 另一次测量会话的值，偏高 2.86 W。
+# 由 tests/test_canonical.py::test_remote_floor_constants_match_canonical 守卫。
+FLOOR_W = 45.67
 
 
 class Sampler:
