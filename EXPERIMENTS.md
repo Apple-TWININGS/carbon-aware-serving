@@ -185,10 +185,10 @@ deadline 扫描与"24 h 占空比铺开"、"时间选择"那几个 §4.5 里的�
 
 | 实验 | 代码 | 产物 | 状态 |
 |---|---|---|---|
-| E1 σ(λ) 相图 | `remote/sweep_load_regime.py` / `eval/sigma_curve.py` | `load_regime_a800.json` | ⏳ 未跑 |
+| E1 σ(λ) 相图 | `remote/sweep_load_regime.py` / `eval/sigma_curve.py` | `load_regime_a800.json` | 🔄 进行中 |
 | E2 节点级功耗 | `remote/measure_node_power.py` / `eval/node_power_report.py` | `node_power_a800.json` | ⏳ 未跑 |
 | E3 vLLM 层级 | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | `vllm_levers_a800.json` | ⏳ 未跑 |
-| E4 可重复性 | `remote/repeat_and_ci.py` / `eval/uncertainty.py` | `repeat_a800.json` | ⏳ 未跑 |
+| E4 可重复性 | `remote/repeat_and_ci.py` / `eval/uncertainty.py` | `repeat_a800.json` | ✅ **已跑**（2026-09-15，n=5，2 会话，35 行）：批跨度 **74.9× [72.8, 76.9]** 复现（原 70.6×）；门控节省**改为 28.6% [27.2, 30.0]**（原 33.7%）；「三路径 0.03% 一致」被否（实为共用同一地板常量，重算后差 −6.85%）；会话间 idle 散布 3.9–7.4% |
 
 ## 还要顺手修的（不需要新实验）
 

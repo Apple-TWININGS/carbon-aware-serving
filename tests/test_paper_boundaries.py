@@ -83,13 +83,45 @@ def test_readme_carries_the_host_caveat(readme: str) -> None:
 # ---------------------------------------------------------------------------
 
 def test_paper_states_the_resolution_floor(paper: str) -> None:
-    """§4.5 必须给出分辨率下限，并逐条标注哪些数字不可分辨。"""
+    """§4.5 必须给出**实测**的分辨率下限，并逐条标注哪些数字不可分辨。
+
+    ⚠️ 这条断言在 E4 跑完后被改写过：此前它钉的是"约 3–4%"这个**估计**值，
+    而 E4 实测的会话间散布是 3.9%（服务态）/ **7.4%（进程退出地板）**/ 6.5% / 3.1%。
+    地板主导的量分辨底线是 ~7%，不是 ~3%——继续钉旧值等于把已被测量推翻的估计锁死。
+    """
     assert "§4.5" in paper or "### 4.5" in paper, "论文必须保留 §4.5（不确定度）"
-    assert "3–4%" in paper or "3-4%" in paper, "必须给出会话间漂移（约空闲基线的 3–4%）"
+    assert "7.4%" in paper, "必须给出实测的会话间地板散布（7.4%）"
+    assert "3.9%" in paper, "必须给出实测的服务态空闲会话间散布（3.9%）"
     assert "Can this setup resolve it?" in paper, "§4.5 必须保留逐条能否分辨的表"
-    # 低分辨率的那几个数字必须被点名
     for token in ("0.03%", "0.06 pp"):
         assert token in paper, f"§4.5 的不可分辨清单里应出现 {token}"
+
+
+def test_paper_reports_the_measured_gating_saving(paper: str) -> None:
+    """E4 之后，门控节省必须以实测的 28.6% [27.2, 30.0] 为准，而不是 33.7%。"""
+    assert "28.6%" in paper, "必须给出实测的门控节省 28.6%"
+    assert "27.2" in paper and "30.0" in paper, "必须给出门控节省的 95% CI"
+    head = "\n".join(paper.splitlines()[:80])          # 摘要区间
+    assert "33.7%" not in head, "摘要里仍把 33.7% 当结论——E4 已把它改成 28.6%"
+
+
+def test_paper_retracts_the_three_route_agreement(paper: str) -> None:
+    """「三条路径一致到 0.03%」已被 E4 否掉，不得再作为结论出现。
+
+    那三条共用同一个地板常量 45.67 W（两条是模型，一条是闭环的 as-run 值），
+    所以它不是三次独立测量；各自用自己实测的地板后，闭环与门控模型差 −6.85%。
+    """
+    assert "6.85" in paper, "必须给出重算后的闭环-门控差值（−6.85%）"
+    assert "48×" in paper or "48 times" in paper, "必须说明 0.03% 比本设置分辨率细约 48 倍"
+    import re
+
+    for m in re.finditer(r"agree to \*{0,2}0\.03%", paper):
+        ctx = paper[max(0, m.start() - 400):m.start() + 400]
+        assert any(k in ctx for k in (
+            "share the same floor", "same floor constant", "same floor",
+            "not three measurements", "never three independent measurements",
+            "does not survive", "refutes", "refuted", "earlier draft")), (
+            "仍把「三路径一致到 0.03%」当结论；它只允许作为被否定的旧读法出现")
 
 
 def test_paper_labels_single_run_precision(paper: str) -> None:

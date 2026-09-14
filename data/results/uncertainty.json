@@ -1,0 +1,1018 @@
+{
+ "schema": "uncertainty/v1",
+ "generated_utc": "2026-09-14T23:19:59Z",
+ "script": "eval/uncertainty.py",
+ "artifact": {
+  "path": "D:\\my_projects\\carbon-aware-serving\\data\\results\\repeat_a800.json",
+  "schema": "repeat_and_ci/v1",
+  "campaign_id": "ff72a5028af2412bacc7b1e66dde8bc3",
+  "session_id": "b162dcf579b246048ca6a62123eb2879",
+  "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+  "started_utc": "2026-09-14T22:23:21Z",
+  "n_repeats": 5,
+  "seed": 20260101,
+  "sampling_hz": 10.0,
+  "sessions": 2,
+  "rows": 35,
+  "lam": 4.0,
+  "batches": [
+   1,
+   16,
+   64,
+   256
+  ]
+ },
+ "method": {
+  "alpha": 0.05,
+  "rule": "n >= 8 → 分位数 bootstrap；n < 8 → Student-t",
+  "bootstrap_resamples": 20000,
+  "bootstrap_seed": 20260101,
+  "t_table": "双侧 95% Student-t 临界值，df=1..30，df>30 用 1.960"
+ },
+ "resolution_floor": {
+  "paper_frac": 0.03,
+  "paper_source": "PAPER.md §4.5 原文（约 3% of energy）",
+  "empirical_frac_by_state": {
+   "serving": 0.03908891613718292,
+   "process_exit_floor": 0.07387364171283764,
+   "context_only": 0.06478961885192795,
+   "pre_context": 0.031188658669574692
+  },
+  "used_frac": 0.07387364171283764,
+  "used_rule": "max(论文 3%, 实测跨会话散布)——取保守者"
+ },
+ "quantities": [
+  {
+   "n": 5,
+   "values": [
+    2.4849026888608927,
+    2.4897090515637625,
+    2.536090170526877,
+    2.57588664757243,
+    2.4818679551392173
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 2.513691302732636,
+   "sd": 0.04119049741760707,
+   "min": 2.4818679551392173,
+   "max": 2.57588664757243,
+   "ci_low": 2.462554744281882,
+   "ci_high": 2.56482786118339,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.051136558450754155,
+   "rel_half_width": 0.02034321334332643,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "delta_e_1",
+   "label": "Δe(B=1)：每 token 增量能量",
+   "unit": "J/token",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    0.16532714009535715,
+    0.16943933009223727,
+    0.16780681385416896,
+    0.1731144235747007,
+    0.167474322819348
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 0.1686324060871624,
+   "sd": 0.002902031606285513,
+   "min": 0.16532714009535715,
+   "max": 0.1731144235747007,
+   "ci_low": 0.16502963558997194,
+   "ci_high": 0.17223517658435286,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.0036027704971904606,
+   "rel_half_width": 0.021364639103401438,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "delta_e_16",
+   "label": "Δe(B=16)：每 token 增量能量",
+   "unit": "J/token",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    0.05375154102732527,
+    0.0535739979666407,
+    0.05362661555376169,
+    0.05394428465981036,
+    0.05447983501115231
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 0.05387525484373806,
+   "sd": 0.00036679851595509624,
+   "min": 0.0535739979666407,
+   "max": 0.05447983501115231,
+   "ci_low": 0.05341988734572941,
+   "ci_high": 0.054330622341746716,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.00045536749800865334,
+   "rel_half_width": 0.00845225696526948,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "delta_e_64",
+   "label": "Δe(B=64)：每 token 增量能量",
+   "unit": "J/token",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    0.03405014943302377,
+    0.03376580601428941,
+    0.033274377783945375,
+    0.033480383731052825,
+    0.03328854758990473
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 0.03357185291044322,
+   "sd": 0.00033298098155634095,
+   "min": 0.033274377783945375,
+   "max": 0.03405014943302377,
+   "ci_low": 0.033158468695785336,
+   "ci_high": 0.033985237125101105,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.0004133842146578845,
+   "rel_half_width": 0.012313416711333581,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "delta_e_256",
+   "label": "Δe(B=256)：每 token 增量能量",
+   "unit": "J/token",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    190.54999999999998,
+    196.45153846153846,
+    200.29416666666665,
+    198.6208333333333,
+    196.84083333333334
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 196.55147435897433,
+   "sd": 3.687865322781063,
+   "min": 190.54999999999998,
+   "max": 200.29416666666665,
+   "ci_low": 191.97311885321415,
+   "ci_high": 201.12982986473452,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 4.578355505760186,
+   "rel_half_width": 0.023293417262281367,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "load_W_1",
+   "label": "负载段功率 B=1",
+   "unit": "W",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    192.69846153846154,
+    204.06615384615387,
+    204.08153846153846,
+    206.59153846153848,
+    200.69153846153847
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 201.62584615384617,
+   "sd": 5.413288126748409,
+   "min": 192.69846153846154,
+   "max": 206.59153846153848,
+   "ci_low": 194.90543872837245,
+   "ci_high": 208.3462535793199,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 6.720407425473724,
+   "rel_half_width": 0.03333108107750166,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "load_W_16",
+   "label": "负载段功率 B=16",
+   "unit": "W",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    225.31071428571428,
+    233.97615384615386,
+    233.51142857142855,
+    233.70071428571427,
+    235.14642857142857
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 232.3290879120879,
+   "sd": 3.9745154196728496,
+   "min": 225.31071428571428,
+   "max": 235.14642857142857,
+   "ci_low": 227.3948663606714,
+   "ci_high": 237.26330946350444,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 4.9342215514165275,
+   "rel_half_width": 0.021238070513510607,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "load_W_64",
+   "label": "负载段功率 B=64",
+   "unit": "W",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    296.8396875,
+    297.6075,
+    295.00709677419354,
+    295.794375,
+    294.1003125
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 295.86979435483875,
+   "sd": 1.400117392542071,
+   "min": 294.1003125,
+   "max": 297.6075,
+   "ci_low": 294.13159769856236,
+   "ci_high": 297.60799101111513,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 1.7381966562763864,
+   "rel_half_width": 0.00587487026199016,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "load_W_256",
+   "label": "负载段功率 B=256",
+   "unit": "W",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    49.66391664076492,
+    50.51656071320564,
+    50.52823758235871,
+    49.81812124934546,
+    50.79272371130724
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 50.26391197939639,
+   "sd": 0.49296679306577124,
+   "min": 49.66391664076492,
+   "max": 50.79272371130724,
+   "ci_low": 49.65191098867485,
+   "ci_high": 50.87591297011793,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.6120009907215405,
+   "rel_half_width": 0.012175753271500335,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "tok_per_s_1",
+   "label": "吞吐 B=1",
+   "unit": "tok/s",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    759.4546271473765,
+    787.220734250677,
+    786.2108542040039,
+    787.3205227334804,
+    775.7101881323746
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 779.1833852935824,
+   "sd": 12.056992781918575,
+   "min": 759.4546271473765,
+   "max": 787.3205227334804,
+   "ci_low": 764.2150514596398,
+   "ci_high": 794.1517191275251,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 14.968333833942665,
+   "rel_half_width": 0.019210283633425865,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "tok_per_s_16",
+   "label": "吞吐 B=16",
+   "unit": "tok/s",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    2942.6265975389656,
+    3048.048681150035,
+    3008.9802778931794,
+    3029.1571260273845,
+    3017.0140665400672
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 3009.1653498299265,
+   "sd": 40.00195848997349,
+   "min": 2942.6265975389656,
+   "max": 3048.048681150035,
+   "ci_low": 2959.5043207889717,
+   "ci_high": 3058.8263788708814,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 49.66102904095487,
+   "rel_half_width": 0.01650325697248961,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "tok_per_s_64",
+   "label": "吞吐 B=64",
+   "unit": "tok/s",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    6745.923037777457,
+    6720.630329510457,
+    6697.558650720144,
+    6735.26853250642,
+    6708.622894911922
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 6721.6006890852805,
+   "sd": 19.53055898937472,
+   "min": 6697.558650720144,
+   "max": 6745.923037777457,
+   "ci_low": 6697.354184819732,
+   "ci_high": 6745.847193350829,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 24.246504265548538,
+   "rel_half_width": 0.0036072515144972353,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "tok_per_s_256",
+   "label": "吞吐 B=256",
+   "unit": "tok/s",
+   "group": "secondary",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    67.14,
+    70.78,
+    70.68,
+    72.15,
+    70.295
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 70.209,
+   "sd": 1.8534778121142985,
+   "min": 67.14,
+   "max": 72.15,
+   "ci_low": 67.90797227713875,
+   "ci_high": 72.51002772286125,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 2.3010277228612495,
+   "rel_half_width": 0.03277397089919026,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "idle_serving_rep",
+   "label": "每重复自测的服务态空闲（grid 单元内）",
+   "unit": "W",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    49.18,
+    50.015,
+    50.17,
+    50.8,
+    50.17
+   ],
+   "floor_frac": 0.07387364171283764,
+   "mean": 50.067,
+   "sd": 0.5805127044260093,
+   "min": 49.18,
+   "max": 50.8,
+   "ci_low": 49.34631382958739,
+   "ci_high": 50.78768617041261,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.7206861704126126,
+   "rel_half_width": 0.014394434865532438,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "floor_rep",
+   "label": "每重复自测的进程退出地板（grid 单元内）",
+   "unit": "W",
+   "group": "campaign",
+   "floor_key": "process_exit_floor"
+  },
+  {
+   "n": 5,
+   "values": [
+    16.819050149433025,
+    17.703765806014292,
+    18.07077437778395,
+    17.607230383731054,
+    17.728288547589905
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 17.585821852910446,
+   "sd": 0.4630830532942769,
+   "min": 16.819050149433025,
+   "max": 18.07077437778395,
+   "ci_low": 17.010920477424406,
+   "ci_high": 18.160723228396485,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.5749013754860393,
+   "rel_half_width": 0.032691186132474855,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "always_on_J_per_token",
+   "label": "always-on 每 token 总能量（含空闲项）",
+   "unit": "J/token",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    12.329050149433023,
+    12.57626580601429,
+    12.733274377783944,
+    12.575980383731054,
+    12.537038547589905
+   ],
+   "floor_frac": 0.07387364171283764,
+   "mean": 12.550321852910443,
+   "sd": 0.14486259716033836,
+   "min": 12.329050149433023,
+   "max": 12.733274377783944,
+   "ci_low": 12.370480017258048,
+   "ci_high": 12.730163688562838,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.17984183565239498,
+   "rel_half_width": 0.014329659251781604,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "gated_J_per_token",
+   "label": "门控（进程退出）每 token 总能量",
+   "unit": "J/token",
+   "group": "campaign",
+   "floor_key": "process_exit_floor"
+  },
+  {
+   "n": 5,
+   "values": [
+    11.692454598359939,
+    11.692647577363045,
+    11.69323244732933,
+    11.679908202011413,
+    11.692617100548818
+   ],
+   "floor_frac": 0.07387364171283764,
+   "mean": 11.69017198512251,
+   "sd": 0.005745196738408069,
+   "min": 11.679908202011413,
+   "max": 11.69323244732933,
+   "ci_low": 11.683039524792008,
+   "ci_high": 11.69730444545301,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.007132460330501189,
+   "rel_half_width": 0.0006101244994152618,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "closed_loop_J_per_token",
+   "label": "闭环实测每 token 总能量",
+   "unit": "J/token",
+   "group": "campaign",
+   "floor_key": "process_exit_floor"
+  },
+  {
+   "n": 5,
+   "values": [
+    232.19685929020181,
+    232.19842450900597,
+    232.20915668446642,
+    231.94366605878108,
+    232.1980279759374
+   ],
+   "floor_frac": 0.07387364171283764,
+   "mean": 232.14922690367854,
+   "sd": 0.11501916454412545,
+   "min": 231.94366605878108,
+   "max": 232.20915668446642,
+   "ci_low": 232.0064346433415,
+   "ci_high": 232.29201916401558,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.14279226033704617,
+   "rel_half_width": 0.0006150882440642044,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "closed_loop_gco2_per_mtok",
+   "label": "闭环实测 gCO2 / 百万 token",
+   "unit": "gCO2/Mtok",
+   "group": "campaign",
+   "floor_key": "process_exit_floor"
+  },
+  {
+   "n": 5,
+   "values": [
+    72.97773226366205,
+    73.73462521552538,
+    76.21750846834829,
+    76.93719009508582,
+    74.55621031335961
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 74.88465327119623,
+   "sd": 1.6625430388681477,
+   "min": 72.97773226366205,
+   "max": 76.93719009508582,
+   "ci_low": 72.82066437535846,
+   "ci_high": 76.948642167034,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 2.063988895837767,
+   "rel_half_width": 0.027562241469730665,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "batch_span",
+   "label": "batch 杠杆动态范围 Δe(1)/Δe(256)",
+   "unit": "x",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    0.0020244989538943502,
+    0.0019072668710302613,
+    0.001841336574090184,
+    0.0019015133556716816,
+    0.0018777079073676395
+   ],
+   "floor_frac": 0.03908891613718292,
+   "mean": 0.0019104647324108231,
+   "sd": 6.882199683241275e-05,
+   "min": 0.001841336574090184,
+   "max": 0.0020244989538943502,
+   "ci_low": 0.0018250246361663448,
+   "ci_high": 0.0019959048286553012,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 8.54400962444782e-05,
+   "rel_half_width": 0.044722153094478224,
+   "excludes_zero": true,
+   "exceeds_floor": true,
+   "id": "delta_e_share",
+   "label": "Δe 占总能耗的份额（λ, B=256）",
+   "unit": "frac",
+   "group": "campaign",
+   "floor_key": "serving"
+  },
+  {
+   "n": 5,
+   "values": [
+    0.26695918973470456,
+    0.28962764511142014,
+    0.2953664236194482,
+    0.28574908661664566,
+    0.29282296404780317
+   ],
+   "floor_frac": 0.07387364171283764,
+   "mean": 0.28610506182600437,
+   "sd": 0.011291620366664519,
+   "min": 0.26695918973470456,
+   "max": 0.2953664236194482,
+   "ci_low": 0.2720869110124906,
+   "ci_high": 0.30012321263951813,
+   "ci_method": "student_t",
+   "ci_reason": "n=5 < 8：bootstrap 百分位区间在极小样本下覆盖不足（5 个点只有 C(9,5)=126 种重采样组合），改用 Student-t（df=4, t95=2.776）——代价是假设近似正态",
+   "ci_half_width": 0.014018150813513763,
+   "rel_half_width": 0.04899651451129845,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "gating_saving",
+   "label": "门控相对 always-on 的节省",
+   "unit": "frac",
+   "group": "campaign",
+   "floor_key": "process_exit_floor"
+  },
+  {
+   "n_a": 5,
+   "n_b": 5,
+   "floor_frac": 0.07387364171283764,
+   "n": 5,
+   "mean": -0.8601498677879338,
+   "sd": null,
+   "values": null,
+   "min": null,
+   "max": null,
+   "diff": -0.8601498677879338,
+   "ci_low": -1.0401330832308995,
+   "ci_high": -0.680166652344968,
+   "ci_method": "student_t_welch",
+   "ci_reason": "至少一侧 n<8：Welch t 区间（df≈4.0, t95=2.776）",
+   "ci_half_width": 0.17998321544296575,
+   "rel_half_width": 0.014340924284840337,
+   "excludes_zero": true,
+   "exceeds_floor": false,
+   "id": "closed_loop_vs_gated",
+   "group": "derived",
+   "label": "闭环实测与模型路径（gated）之差",
+   "unit": "J/token",
+   "rel_diff": -0.06853608041840484,
+   "mean_a": 11.69017198512251,
+   "mean_b": 12.550321852910443,
+   "floor_key": "process_exit_floor"
+  }
+ ],
+ "variance_split": [
+  {
+   "config": "batch_256",
+   "field": "delta_e",
+   "n_sessions": 2,
+   "n_per_session": {
+    "169cc29b56aa4de0b35f07e7c3f7c43c": 1,
+    "b162dcf579b246048ca6a62123eb2879": 4
+   },
+   "grand_mean": 0.03357185291044322,
+   "within_sd": 0.0002291621565050177,
+   "between_sd": 0.0004227583931683107,
+   "within_rel": 0.006826020509393215,
+   "between_rel": 0.012592644031178957,
+   "note": "在本产物内可测（>=2 个会话）"
+  },
+  {
+   "config": "always_on",
+   "field": "J_per_token",
+   "n_sessions": 2,
+   "n_per_session": {
+    "169cc29b56aa4de0b35f07e7c3f7c43c": 1,
+    "b162dcf579b246048ca6a62123eb2879": 4
+   },
+   "grand_mean": 17.585821852910446,
+   "within_sd": 0.20236938209317465,
+   "between_sd": 0.6777368389385553,
+   "within_rel": 0.011507530542832298,
+   "between_rel": 0.038538820909663096,
+   "note": "在本产物内可测（>=2 个会话）"
+  },
+  {
+   "config": "gated",
+   "field": "J_per_token",
+   "n_sessions": 2,
+   "n_per_session": {
+    "169cc29b56aa4de0b35f07e7c3f7c43c": 1,
+    "b162dcf579b246048ca6a62123eb2879": 4
+   },
+   "grand_mean": 12.550321852910443,
+   "within_sd": 0.0870617209692923,
+   "between_sd": 0.1955784025169784,
+   "within_rel": 0.006937011017697727,
+   "between_rel": 0.015583536805601794,
+   "note": "在本产物内可测（>=2 个会话）"
+  },
+  {
+   "config": "closed_loop",
+   "field": "J_per_token",
+   "n_sessions": 1,
+   "n_per_session": {
+    "b162dcf579b246048ca6a62123eb2879": 5
+   },
+   "grand_mean": 11.69017198512251,
+   "within_sd": 0.005745196738408069,
+   "between_sd": null,
+   "within_rel": 0.0004914552793337593,
+   "between_rel": null,
+   "note": "**会话间分量未测**：本产物只有 1 个会话。用历史同逻辑状态空闲态的跨会话散布作参考底线（见 between_session）。要真正测它，请在不同日期用 --resume 续跑。"
+  }
+ ],
+ "between_session": {
+  "serving": {
+   "entries": [
+    {
+     "label": "power_states_a800.json S_loaded",
+     "value_W": 68.98,
+     "source": "remote/measure_power_states.py",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "context_residual_a800.json 3_model_on_gpu",
+     "value_W": 66.35,
+     "source": "remote/measure_context_residual.py",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#0 (2026-09-14T22:23:22Z)",
+     "value_W": 67.15,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#1 (2026-09-14T22:37:51Z)",
+     "value_W": 66.65,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    }
+   ],
+   "n": 4,
+   "mean_W": 67.2825,
+   "min_W": 66.35,
+   "max_W": 68.98,
+   "spread_W": 2.6300000000000097,
+   "spread_frac": 0.03908891613718292,
+   "n_comparable": 4,
+   "spread_W_comparable": 2.6300000000000097,
+   "spread_frac_comparable": 0.03908891613718292,
+   "campaign_entries": 2,
+   "campaign_spread_W": 0.5
+  },
+  "process_exit_floor": {
+   "entries": [
+    {
+     "label": "context_residual_a800.json 7_after_exit",
+     "value_W": 45.67,
+     "source": "remote/measure_context_residual.py",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "context_residual_a800.json 1_no_context",
+     "value_W": 45.09,
+     "source": "remote/measure_context_residual.py",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "power_states_a800.json S_process_start",
+     "value_W": 48.53,
+     "source": "remote/measure_power_states.py（论文 §4.5 把它与 45.67 W 当作同一逻辑状态的两个会话；canonical 记为 FLOOR_ALT_W 并提醒不可直接比较）",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#0 (2026-09-14T22:23:22Z)",
+     "value_W": 46.92,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#1 (2026-09-14T22:37:51Z)",
+     "value_W": 46.62,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    }
+   ],
+   "n": 5,
+   "mean_W": 46.566,
+   "min_W": 45.09,
+   "max_W": 48.53,
+   "spread_W": 3.4399999999999977,
+   "spread_frac": 0.07387364171283764,
+   "n_comparable": 5,
+   "spread_W_comparable": 3.4399999999999977,
+   "spread_frac_comparable": 0.07387364171283764,
+   "campaign_entries": 2,
+   "campaign_spread_W": 0.30000000000000426
+  },
+  "context_only": {
+   "entries": [
+    {
+     "label": "power_states_a800.json S_context",
+     "value_W": 69.995,
+     "source": "remote/measure_power_states.py",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "context_residual_a800.json 2_context_only",
+     "value_W": 65.62,
+     "source": "remote/measure_context_residual.py",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#0 (2026-09-14T22:23:22Z)",
+     "value_W": 67.44,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#1 (2026-09-14T22:37:51Z)",
+     "value_W": 67.05,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    }
+   ],
+   "n": 4,
+   "mean_W": 67.52625,
+   "min_W": 65.62,
+   "max_W": 69.995,
+   "spread_W": 4.375,
+   "spread_frac": 0.06478961885192795,
+   "n_comparable": 4,
+   "spread_W_comparable": 4.375,
+   "spread_frac_comparable": 0.06478961885192795,
+   "campaign_entries": 2,
+   "campaign_spread_W": 0.39000000000000057
+  },
+  "pre_context": {
+   "entries": [
+    {
+     "label": "sweep_ext_a800.json idle_W",
+     "value_W": 45.18,
+     "source": "remote/lever_audit_ext.py（import torch 后、建上下文前）",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "canonical.POWER_STATES_W['idle_prectx_W']",
+     "value_W": 45.18,
+     "source": "eval/canonical.py",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#0 (2026-09-14T22:23:22Z)",
+     "value_W": 46.61,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    },
+    {
+     "label": "repeat_a800.json session#1 (2026-09-14T22:37:51Z)",
+     "value_W": 46.43,
+     "source": "remote/repeat_and_ci.py（本产物）",
+     "comparable_same_logical_state": true
+    }
+   ],
+   "n": 4,
+   "mean_W": 45.85,
+   "min_W": 45.18,
+   "max_W": 46.61,
+   "spread_W": 1.4299999999999997,
+   "spread_frac": 0.031188658669574692,
+   "n_comparable": 4,
+   "spread_W_comparable": 1.4299999999999997,
+   "spread_frac_comparable": 0.031188658669574692,
+   "campaign_entries": 2,
+   "campaign_spread_W": 0.17999999999999972
+  }
+ },
+ "canonical_cross_check": [
+  {
+   "canonical_key": "floor_W",
+   "canonical_W": 45.67,
+   "artifact_W": 45.67,
+   "source": "context_residual_a800.json 7_after_exit",
+   "diff_W": 0.0,
+   "agree": true
+  },
+  {
+   "canonical_key": "idle_serving_W",
+   "canonical_W": 68.98,
+   "artifact_W": 68.98,
+   "source": "power_states_a800.json S_loaded",
+   "diff_W": 0.0,
+   "agree": true
+  },
+  {
+   "canonical_key": "idle_context_W",
+   "canonical_W": 70.0,
+   "artifact_W": 69.995,
+   "source": "power_states_a800.json S_context",
+   "diff_W": -0.0049999999999954525,
+   "agree": true
+  },
+  {
+   "canonical_key": "idle_empty_cache_W",
+   "canonical_W": 67.16,
+   "artifact_W": 67.16499999999999,
+   "source": "power_states_a800.json S_empty",
+   "diff_W": 0.0049999999999954525,
+   "agree": true
+  },
+  {
+   "canonical_key": "idle_prectx_W",
+   "canonical_W": 45.18,
+   "artifact_W": 45.18,
+   "source": "sweep_ext_a800.json idle_W",
+   "diff_W": 0.0,
+   "agree": true
+  }
+ ],
+ "claims": [
+  {
+   "claim": "batch lever vs everything else",
+   "value": "74.9x [95% CI 72.8-76.9] vs 1.13x (prompt length; **not measured here** — 本产物只重复了 batch 网格)",
+   "resolvable": "**Yes** — 区间 ±2.76% 窄于底线 3.9%，且与 1 的差远超区间",
+   "basis": "repeat_a800.json batch_span（逐重复算 Δe(1)/Δe(256)）"
+  },
+  {
+   "claim": "Δe share of energy at λ=4, B=256",
+   "value": "0.191% [0.183%, 0.200%]",
+   "resolvable": "**Yes** — 份额本身与 100% 差两个数量级（区间相对 ±4.5%）",
+   "basis": "逐重复 Δe/(P_idle/λ+Δe)，基线用该重复自测的服务态空闲"
+  },
+  {
+   "claim": "gating vs always-on",
+   "value": "28.61% [27.21%, 30.01%]",
+   "resolvable": "**Yes** — 效应是底线的 4 倍",
+   "basis": "逐重复 1 - J_gated/J_always_on"
+  },
+  {
+   "claim": "consolidation K=4",
+   "value": "73.7%（canonical 实测，**单次运行**）",
+   "resolvable": "**No** — 本产物未重复该量（单次运行，无区间）",
+   "basis": "canonical.load_consolidation()"
+  },
+  {
+   "claim": "selection improves while total does not",
+   "value": "17.7% (selection, canonical) vs **0.37%** (total energy; **引用 PAPER.md §4.5 原文**——canonical.DEADLINE_SWEEP 未存固定视界的总能量，本脚本不替它编一个数)",
+   "resolvable": "**No** — 本产物未重复该量；且 0.37% 远低于底线 7.4%",
+   "basis": "canonical.DEADLINE_SWEEP（选取最优行）"
+  },
+  {
+   "claim": "three-route agreement on gated J/token",
+   "value": "闭环 vs 模型路径：-0.8601 J/token （相对 -6.85%）[95% CI -1.0401, -0.6802]；区间不跨 0：两条路径的差可分辨",
+   "resolvable": "**No** — 声称的一致性只有 0.03%，而本设置对这条差值的分辨率是 ±1.43%（约 48 倍粗）；但现在至少有区间，不再是「两次单跑恰好一致」",
+   "basis": "repeat_a800.json gated vs closed_loop（两样本区间）"
+  },
+  {
+   "claim": "24 h live-loop spread across duty cycles",
+   "value": "not measured — 本产物只重复了**一个** deadline/窗口配置",
+   "resolvable": "**No** — 要测它得重复 deadline 扫描（见 data/results/long_*.json / eval/long_horizon_check.py）",
+   "basis": "无"
+  },
+  {
+   "claim": "time-selection contribution",
+   "value": "0.069 pp（= 空间 35.0% × σ 0.198%；**canonical 派生量，本产物未重复**）",
+   "resolvable": "**No** — 低于底线 7.4%，且本产物没有它的重复",
+   "basis": "canonical.load_curve() + canonical.P_SWEEP（σ 由 Δe 与 P_idle 推）"
+  },
+  {
+   "claim": "carbon-aware vs carbon-blind on selection",
+   "value": "+15.5% worse（= 117.1 / 101.4 − 1，算自 canonical.CLOSED_LOOP 的唤醒碳强度；**单次运行**；本产物只重复了 policy=scale_to_zero 的一个配置）",
+   "resolvable": "**No** — 本产物只重复了单一策略，两次单跑的对照仍分辨不出 0.6%–5% 的差别",
+   "basis": "canonical.CLOSED_LOOP（weighted_wake_carbon）"
+  },
+  {
+   "claim": "gated J/token 的可重复性",
+   "value": "12.5503 [12.3705, 12.7302]（相对 CI 半宽 ±1.43%）",
+   "resolvable": "**Yes** — 区间窄于底线",
+   "basis": "repeat_a800.json（逐次原始量 + student_t 区间）"
+  },
+  {
+   "claim": "always-on J/token 的可重复性",
+   "value": "17.5858 [17.0109, 18.1607]（相对 CI 半宽 ±3.27%）",
+   "resolvable": "**Yes** — 区间窄于底线",
+   "basis": "repeat_a800.json（逐次原始量 + student_t 区间）"
+  },
+  {
+   "claim": "闭环 J/token 的可重复性",
+   "value": "11.6902 [11.6830, 11.6973]（相对 CI 半宽 ±0.06%）",
+   "resolvable": "**Yes** — 区间窄于底线",
+   "basis": "repeat_a800.json（逐次原始量 + student_t 区间）"
+  },
+  {
+   "claim": "Δe(B=256) 的可重复性",
+   "value": "0.0336 [0.0332, 0.0340]（相对 CI 半宽 ±1.23%）",
+   "resolvable": "**Yes** — 区间窄于底线",
+   "basis": "repeat_a800.json（逐次原始量 + student_t 区间）"
+  }
+ ],
+ "skipped_rows": {
+  "always_on": 0,
+  "batch_1": 0,
+  "batch_16": 0,
+  "batch_256": 0,
+  "batch_64": 0,
+  "closed_loop": 0,
+  "gated": 0
+ }
+}
