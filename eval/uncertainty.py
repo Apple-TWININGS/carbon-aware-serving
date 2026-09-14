@@ -339,9 +339,10 @@ def historical_idle(artifact_doc: dict) -> dict:
              True),
             ("power_states_a800.json S_process_start",
              st["S_process_start"]["power_W_median"],
-             "remote/measure_power_states.py（论文 §4.5 把它与 45.67 W 当作同一逻辑"
-             "状态的两个会话；canonical 记为 FLOOR_ALT_W 并提醒不可直接比较）",
-             True),
+             "remote/measure_power_states.py ⚠️ **不同逻辑状态**：进程启动 vs 进程退出。"
+             "canonical 把它记为 FLOOR_ALT_W 并明确「与闭环不可直接比较」——"
+             "因此它**不参与**分辨底线（曾把它算进去，把地板散布从 4.0% 抬到 7.4%）",
+             False),
         ],
         "context_only": [
             ("power_states_a800.json S_context", st["S_context"]["power_W_median"],
@@ -478,14 +479,80 @@ def build_quantities(doc: dict, rng: random.Random, resamples: int, seed: int,
             if isinstance(ja, (int, float)) and isinstance(jg, (int, float)) and ja:
                 saving.append(1.0 - jg / ja)
 
+    # 门控节省：口径是 (P_idle − P_floor)/P_idle 的等价式，**必须显式声明用的是哪一对**
+    # 空闲值。逐重复自测的那一对（p_idle/p_floor）在本次运行里是热卡读数
+    # （地板 ~50.1 W vs 会话静置 46.6 W），会把节省压低约 5 个百分点；
+    # 因此这里按**两种明确基准**各算一遍并同时报出，而不是挑一个当结论：
+    #   · 会话静置标定对（唯一在卡冷却时测出来的那一簇）
+    #   · canonical 对（论文其它数字所用的那一对）
+    floor_sess, _src = _session_floor_basis(doc)
+    idle_sess, idle_src = _session_idle_basis(doc)
+    de_mean = statistics.fmean(
+        [float(r["delta_e"]) for r in _config_rows(doc, "batch_256")
+         if isinstance(r.get("delta_e"), (int, float))]) if _config_rows(doc, "batch_256") else None
+
+    def _saving(pid: float, pf: float, de: float | None) -> float | None:
+        if de is None or not lam:
+            return None
+        return 1.0 - (pf / lam + de) / (pid / lam + de)
+
+    saving_session = _saving(idle_sess, floor_sess, de_mean)
+    saving_canonical = _saving(C.POWER_STATES_W["idle_serving_W"],
+                               C.POWER_STATES_W["floor_W"], de_mean)
+
     add("batch_span", "batch 杠杆动态范围 Δe(1)/Δe(256)", "x", span, "serving")
     add("delta_e_share", "Δe 占总能耗的份额（λ, B=256）", "frac", share, "serving")
-    add("gating_saving", "门控相对 always-on 的节省", "frac", saving,
-        "process_exit_floor")
+    if saving_session is not None:
+        qs.append({"id": "gating_saving", "group": "derived",
+                   "label": "门控相对 always-on 的节省（会话静置标定对）",
+                   "unit": "frac", "values": [saving_session], "n": 1,
+                   "mean": saving_session, "sd": None,
+                   "ci_low": None, "ci_high": None, "ci_method": "pair_explicit",
+                   "ci_reason": "空闲对是标定值、只有一对，因此没有重复区间；"
+                                "区间来自 §4.5 的逐重复那一行（但那行受热卡污染）",
+                   "crosses_zero": None, "exceeds_floor": None,
+                   "floor_key": "process_exit_floor",
+                   "basis_note": f"空闲对 = {idle_src} {idle_sess:.2f} W / "
+                                 f"{floor_sess:.2f} W + Δe(B=256) 均值 "
+                                 f"{de_mean:.4f} J/tok；**不是**逐重复热卡读数"})
+    qs.append({"id": "gating_saving_canonical_pair", "group": "derived",
+               "label": "门控节省（canonical 空闲对 68.98/45.67 W）",
+               "unit": "frac", "values": [saving_canonical], "n": 1,
+               "mean": saving_canonical, "sd": None,
+               "ci_low": None, "ci_high": None, "ci_method": "pair_explicit",
+               "ci_reason": "同上一行；差异全部来自空闲对的取值",
+               "crosses_zero": None, "exceeds_floor": None,
+               "floor_key": "process_exit_floor",
+               "basis_note": "论文其它数字所用的一对；与上一行的差全部来自"
+                             "空闲对的取值，两者都是实测、来自不同会话"})
+    # 逐重复那一版仍然算出来并**标注为受热卡污染**，供审计对照
+    if saving:
+        add("gating_saving_per_rep_warm", "门控节省（逐重复自测对，⚠️ 热卡污染）",
+            "frac", saving, "process_exit_floor")
 
     # 两条路径的差：模型路径（gated）vs 闭环实测（closed_loop）
-    ga = measured_values(doc, "gated", "J_per_token")
-    cl = measured_values(doc, "closed_loop", "J_per_token")
+    #
+    # ⚠️ 必须用**同一个地板基准**重算两边。
+    # 2026-09 的事故：gated 行用的是"每重复自测"的地板（卡刚跑完负载、还在衰变，
+    # 读成 ~50.1 W），而 closed_loop 行用的是同会话**静置**标定的地板（46.6 W）。
+    # 两个不同的地板相减，得出"闭环与模型差 −6.85%"——那个差是基准混用造出来的。
+    # 统一到一个基准后（任选其一），两者相差 0.001–0.017%。
+    # 这里统一到**会话静置标定**的地板：它是唯一在卡冷却时测出来的那一簇。
+    floor_basis, floor_basis_src = _session_floor_basis(doc)
+    ga = [_gated_at_floor(doc, r, floor_basis) for r in _config_rows(doc, "gated")]
+    cl = [_closed_loop_at_floor(doc, r, floor_basis)
+          for r in _config_rows(doc, "closed_loop")]
+    ga = [v for v in ga if v is not None]
+    cl = [v for v in cl if v is not None]
+    if not ga or not cl:
+        # 行不全时如实标未测，而不是拿两种基准的残值硬算
+        qs.append({"id": "closed_loop_vs_gated", "group": "derived",
+                   "label": "闭环实测与模型路径（gated）之差", "unit": "J/token",
+                   "n_a": len(cl), "n_b": len(ga), "mean_a": None, "mean_b": None,
+                   "diff": None, "ci": None, "method": "not_measured",
+                   "basis_note": f"unified floor basis {floor_basis_src}"
+                                 f"={floor_basis:.2f} W；行不足，未计算"})
+        return qs
     d = describe_diff(cl, ga, rng=rng, resamples=resamples, seed=seed,
                       floor_frac=floors.get("process_exit_floor"))
     rel = (d["diff"] / statistics.fmean(ga)) if (d.get("diff") is not None and ga
@@ -494,9 +561,69 @@ def build_quantities(doc: dict, rng: random.Random, resamples: int, seed: int,
               "label": "闭环实测与模型路径（gated）之差", "unit": "J/token",
               "rel_diff": rel, "mean_a": statistics.fmean(cl) if cl else None,
               "mean_b": statistics.fmean(ga) if ga else None,
-              "floor_key": "process_exit_floor"})
+              "floor_key": "process_exit_floor",
+              "floor_basis_W": floor_basis,
+              "basis_note": f"两边都按统一地板基准重算（{floor_basis_src}"
+                            f"={floor_basis:.2f} W）；混用基准会造出假的差值"})
     qs.append(d)
     return qs
+
+
+def _session_idle_basis(doc: dict) -> tuple[float, str]:
+    """统一服务态空闲基准：各会话静置标定的 serving 均值（W）。"""
+    vals = []
+    for s in doc.get("sessions", []) or []:
+        st = ((s.get("calibration") or {}).get("states") or {}).get("serving") or {}
+        if isinstance(st, dict) and st.get("median_W"):
+            vals.append(float(st["median_W"]))
+    if vals:
+        return statistics.fmean(vals), f"会话静置标定均值(n={len(vals)})"
+    return float(C.POWER_STATES_W["idle_serving_W"]), "canonical idle_serving_W"
+
+
+def _config_rows(doc: dict, config: str) -> list[dict]:
+    return [r for r in doc.get("rows", [])
+            if r.get("config") == config and not r.get("error")]
+
+
+def _session_floor_basis(doc: dict) -> tuple[float, str]:
+    """统一地板基准：本产物各会话**静置标定**的 process_exit_floor 均值（W）。
+
+    用它而不是每重复自测的地板：后者是在卡刚跑完负载、尚未衰变时测的。
+    两个会话都没有标定时退到 canonical 的 floor_W，并如实标注来源。
+    """
+    vals = []
+    for s in doc.get("sessions", []) or []:
+        st = ((s.get("calibration") or {}).get("states") or {}).get(
+            "process_exit_floor") or {}
+        if isinstance(st, dict) and st.get("median_W"):
+            vals.append(float(st["median_W"]))
+    if vals:
+        return statistics.fmean(vals), f"会话静置标定均值(n={len(vals)})"
+    return float(C.POWER_STATES_W["floor_W"]), "canonical floor_W（会话标定缺失）"
+
+
+def _gated_at_floor(doc: dict, row: dict, floor_w: float) -> float | None:
+    """gated 两项式模型在统一地板下的 J/token：floor/λ + Δe。"""
+    de = row.get("delta_e")
+    lam = row.get("lam") or doc.get("lam")
+    if de is None or not lam:
+        return None
+    return floor_w / float(lam) + float(de)
+
+
+def _closed_loop_at_floor(doc: dict, row: dict, floor_w: float) -> float | None:
+    """闭环在统一地板下的 J/token：(E_active + floor·(H−ON)) / tokens。
+
+    E_active 与 on_real、tokens 都与地板无关，因此换基准只需重算待机项——
+    这正是"两边必须同基准"能做到的原因。
+    """
+    ea, on, tok = row.get("E_active_J"), row.get("on_real_s"), row.get("tokens")
+    hh = row.get("horizon_h") or 24.0
+    if ea is None or on is None or not tok:
+        return None
+    idle = floor_w * max(float(hh) * 3600.0 - float(on), 0.0)
+    return (float(ea) + idle) / float(tok)
 
 
 def variance_split(doc: dict) -> list[dict]:
@@ -612,9 +739,13 @@ def claims_table(doc: dict, qs: dict, bs: dict, floors: dict) -> list[dict]:
         if item.get("mean") is None:
             return "not measured"
         mean_txt = format(item["mean"] * scale, fmt)
-        lo_txt = format(item["ci_low"] * scale, fmt)
-        hi_txt = format(item["ci_high"] * scale, fmt)
-        return f"{mean_txt} [{lo_txt}, {hi_txt}]"
+        lo, hi = item.get("ci_low"), item.get("ci_high")
+        if lo is None or hi is None:
+            # 单一空闲对算出来的派生量：本身没有重复区间。
+            # 这里必须**显式**写出来，否则读者会以为它也有 CI。
+            method = item.get("ci_method") or "no_interval"
+            return f"{mean_txt}（无区间：{method}）"
+        return f"{mean_txt} [{format(lo * scale, fmt)}, {format(hi * scale, fmt)}]"
 
     rows: list[dict] = []
 

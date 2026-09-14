@@ -729,10 +729,18 @@ def run_grid_unit(args, unit: dict, calib: dict, carbon_ref: dict | None,
     sampler.start()
     rc = p.wait() if payload_raw is not None else _reap(p)
     t_exit = time.time()
-    while time.time() < t_exit + args.floor_s:
+    # ⚠️ 衰变段**只采样、不参与统计**。卡刚跑完最高 296 W 的负载，功率要几十秒才
+    # 回落到真正的地板；此前窗口从 t_exit 直接开始且只有 8 s，于是"地板"读成
+    # 49–51 W（会话静置标定 46.6 W），并把这个偏高的值带进门控节省的计算里。
+    decay_end = t_exit + args.floor_decay_s
+    while time.time() < decay_end:
+        time.sleep(0.05)
+    while time.time() < decay_end + args.floor_s:
         time.sleep(0.05)
     sampler.stop()
-    floor = window(sampler.samples, t_exit, t_exit + args.floor_s, margin=MARGIN_S)
+    floor = window(sampler.samples, decay_end, decay_end + args.floor_s,
+                   margin=MARGIN_S)
+    floor_warm = window(sampler.samples, t_exit, decay_end, margin=MARGIN_S)
 
     if payload_raw is None:
         msg = f"grid 子进程未产出结果（returncode={rc}）"
@@ -763,7 +771,9 @@ def run_grid_unit(args, unit: dict, calib: dict, carbon_ref: dict | None,
             "worker_pid": p.pid,
             "p_idle_W": idle_w, "p_idle_source": "in_session_serving_idle",
             "p_idle_calibration_W": calib_idle,
-            "p_floor_W": floor_w, "p_floor_source": "in_session_process_exit",
+            "p_floor_W": floor_w, "p_floor_source": "in_session_process_exit_settled",
+            "p_floor_warm_W": floor_warm.get("median_W"),
+            "p_floor_decay_s": args.floor_decay_s,
             "p_floor_calibration_W": calib_floor,
             "load_W": pt.get("load_W"), "loaded_frac": pt.get("loaded_frac"),
             "tok_per_s": pt.get("tok_per_s"), "tokens": pt.get("tokens"),
@@ -797,7 +807,9 @@ def run_grid_unit(args, unit: dict, calib: dict, carbon_ref: dict | None,
             "measured": base_w is not None and de is not None,
             "p_idle_W": idle_w, "p_idle_source": "in_session_serving_idle",
             "p_idle_calibration_W": calib_idle,
-            "p_floor_W": floor_w, "p_floor_source": "in_session_process_exit",
+            "p_floor_W": floor_w, "p_floor_source": "in_session_process_exit_settled",
+            "p_floor_warm_W": floor_warm.get("median_W"),
+            "p_floor_decay_s": args.floor_decay_s,
             "p_floor_calibration_W": calib_floor,
             "delta_e": de, "J_per_token": (base_w / args.lam + de)
             if (base_w is not None and de is not None) else None,
@@ -922,10 +934,15 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lam", type=float, default=4.0,
                     help="token 到达率（每 token 总能量的空闲项按它摊）")
     ap.add_argument("--new-tokens", type=int, default=128)
-    ap.add_argument("--settle", type=float, default=8.0,
+    ap.add_argument("--settle", type=float, default=30.0,
                     help="每个空闲态的最短静置时间（通用协议要求 >=8 s）")
-    ap.add_argument("--floor-s", type=float, default=8.0,
-                    help="进程退出后采样地板的时间窗")
+    ap.add_argument("--floor-s", type=float, default=30.0,
+                    help="进程退出后采样地板的时间窗（衰变段之后才开始）")
+    ap.add_argument("--floor-decay-s", type=float, default=90.0,
+                    help="进程退出后先衰变这么久再开始地板窗口。卡刚跑完 ~300 W 负载时，"
+                         "功率要几十秒才回到真正的地板；不给衰变时间就会把热卡读成地板"
+                         "（2026-09 事故：地板读成 50.1 W 而会话静置标定是 46.6 W，"
+                         "由此推出来的门控节省被压低了 5 个百分点）")
     ap.add_argument("--sampling-hz", type=float, default=10.0)
     ap.add_argument("--units", default="grid,closed_loop",
                     help="要跑的单元类型：grid（batch 网格 + always-on + gated）"

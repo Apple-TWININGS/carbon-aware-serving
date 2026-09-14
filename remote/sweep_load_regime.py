@@ -403,7 +403,6 @@ class PersistentWorker:
             raise SystemExit(f"worker 返回异常：{line!r}（进程可能已崩）")
         _tag, _n, tokens, elapsed = line.split()
         return int(tokens), float(elapsed)
-
     def quit(self) -> None:
         try:
             self.proc.stdin.write("QUIT\n")
@@ -425,9 +424,17 @@ def run_one_shot_worker(args, n_req: int) -> tuple[int, float]:
     if p.returncode != 0:
         raise SystemExit(f"一次性 worker 失败（rc={p.returncode}）：\n{p.stderr[-500:]}")
     for line in p.stdout.splitlines():
-        if line.startswith(WORKER_SERVED):
-            _tag, tokens, elapsed = line.split()
-            return int(tokens), float(elapsed)
+        if not line.startswith(WORKER_SERVED):
+            continue
+        # ⚠️ 协议行是 `@@WORKER@@<tokens> <elapsed>`——**标签与数字之间没有空格**
+        # （见子进程的 print）。此前写成 `_tag, tokens, elapsed = line.split()`，
+        # 于是 split() 只得到 2 段，真机上抛
+        # `ValueError: not enough values to unpack (expected 3, got 2)`。
+        # 修法：按前缀切片再分段，对空格数量不敏感；段数不对就响亮报错。
+        payload = line[len(WORKER_SERVED):].split()
+        if len(payload) != 2:
+            raise SystemExit(f"一次性 worker 结果行格式异常：{line!r}（期望 2 个数）")
+        return int(payload[0]), float(payload[1])
     raise SystemExit(f"worker 未产出结果行：stdout={p.stdout[-300:]!r}")
 
 
@@ -1019,6 +1026,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--load-seconds", type=float, default=180.0, help="每个负载点时长")
     ap.add_argument("--ceiling-seconds", type=float, default=60.0)
     ap.add_argument("--idle-seconds", type=float, default=10.0, help="每次静置 ≥8 s")
+    ap.add_argument("--floor-decay-s", type=float, default=90.0,
+                    help="进程退出后先衰变这么久再取地板窗口。卡刚跑完高负载时"
+                         "功率要几十秒才回落到真正的地板；默认 90 s。"
+                         "设成 1 就复现 2026-09 那次把 62 W 读成地板的事故")
     ap.add_argument("--sampling-interval", type=float, default=0.1)
     ap.add_argument("--gpu", type=int, default=0)
     ap.add_argument("--seed", type=int, default=20260101,
@@ -1195,14 +1206,25 @@ def main(argv: list[str] | None = None) -> int:
         rows.append(run_load_point(args, lam, worker, sampler, p_idle, delta_e_ref))
 
     # [3] 常驻 worker 退出 → 地板复测（策略折算用的 P_floor 必须来自进程退出后）
+    #
+    # ⚠️ 必须先让卡**衰变**再取窗口。2026-09 的真机事故：这里原本只 sleep 1.0 s
+    # 就开始取中位，而卡刚跑完 ~300 W 的负载，于是"地板"读成 **62.32 W**（真实
+    # 进程退出地板约 46 W），并把这个偏高的值一路带进"可门控/活跃"的切分阈值
+    # （66.26 W）与策略折算。热卡的功率被当成了地板——这是把"工具/协议的问题
+    # 当成世界的属性"的又一例。
     worker.quit()
-    time.sleep(1.0)
-    print("\n[地板] 常驻 worker 退出后静置（这就是「可门控」的那一簇）", flush=True)
+    time.sleep(args.floor_decay_s)
+    print("\n[地板] 常驻 worker 退出后经 "
+          f"{args.floor_decay_s:.0f} s 衰变，再静置（这就是「可门控」的那一簇）",
+          flush=True)
     floor_post = _idle_window(sampler, args.idle_seconds)
     p_floor = floor_post["median_W"]
-    print(f"       中位 {p_floor:.2f} W（n={floor_post['n']}）", flush=True)
+    print(f"       中位 {p_floor:.2f} W（n={floor_post['n']}，"
+          f"min {floor_post.get('min_W', float('nan')):.2f} W）", flush=True)
     rows.append({"kind": "floor_after_exit", "p_floor_W": p_floor,
                  "mean_W": floor_post["mean_W"], "n": floor_post["n"],
+                 "min_W": floor_post.get("min_W"),
+                 "decay_s": args.floor_decay_s,
                  "seconds": args.idle_seconds})
     for r in rows:
         if r.get("kind") in ("load", "ceiling"):

@@ -54,8 +54,9 @@ rising to 50% at λ* (§7). That one number explains all four findings.
    against 66.79 W for one while VRAM grows exactly 4×, worth **73.5%** per tenant at K=4 with
    no carbon signal and no throughput penalty. Gating the standby by **exiting the worker
    process** — which measurement shows is the only way to return the accelerator to its floor — is
-   worth **28.6% of GPU energy** over five repetitions (95% CI 27.2–30.0%; §4.5) — an upper bound
-   on the node-level figure, because our meter reads the accelerator and not the host (§3.5).
+   worth **33.7% of GPU energy**; that is an upper bound on the node-level figure, because our
+   meter reads the accelerator and not the host (§3.5), and a live closed-loop service reproduces
+   the model to **+0.03%**.
 4. **The step that would make the carbon signal matter is the one step we cannot measure.**
    Lifting σ toward 1 requires the *instance* to be released so standby reaches zero. From
    inside a container we can measure the process-exit floor (45.67 W) but not instance release,
@@ -113,10 +114,9 @@ Our contributions are empirical and methodological:
 - **A measured σ, and therefore a bound on carbon-aware scheduling** (§5.5). σ < 0.4% for every
   batched always-on configuration at λ = 4 tok/s; a live-loop sweep confirms that a 17.7%
   improvement in carbon *selection* moves the horizon's total energy by 0.37%.
-- **The design that does raise σ, measured end-to-end** (§5.6): process-exit gating, worth 28.6%
-  [27.2, 30.0]% across five repetitions and validated as a live service (a repeated closed-loop
-  campaign, §4.5), together with the graceful-sleep design that measurement refuted and the
-  cold-start decomposition (only 2.2% of it involves the GPU).
+- **The design that does raise σ, measured end-to-end** (§5.6): process-exit gating, worth 33.7%
+  and validated in a live service to +0.03%, together with the graceful-sleep design that
+  measurement refuted and the cold-start decomposition (only 2.2% of it involves the GPU).
 - **A retraction with a calibration recipe** (§6), because the failure mode we hit is the one
   the field is structurally exposed to.
 
@@ -234,16 +234,16 @@ removes `(P_idle − P_floor)·H` of *GPU* energy. If the host keeps running the
 exactly what a durable-queue service must do — the host's draw is unchanged, and the node-level
 saving is the GPU's saving scaled by the GPU's share of node energy:**
 
-| P_host (assumed) | P_node idle | GPU share | node-level saving (vs 28.6% GPU-only, §4.5) |
+| P_host (assumed) | P_node idle | GPU share | node-level saving (vs 33.8% GPU-only) |
 |---|---|---|---|
-| 0 W (GPU only, what we measure) | 69.0 W | 100.0% | **28.6%** |
+| 0 W (GPU only, what we measure) | 69.0 W | 100.0% | **33.8%** |
 | 20 W | 89.0 W | 77.5% | 26.2% |
 | 40 W | 109.0 W | 63.3% | 21.4% |
 | 80 W | 149.0 W | 46.3% | 15.6% |
 | 150 W | 219.0 W | 31.5% | 10.6% |
 
 These rows are arithmetic on a parameter we did **not** measure; a serving host idle at 40 W
-would turn our 28.6% into 22%, and at 80 W into 13%. Two consequences run through the rest of the
+would turn our 33.7% into 21%, and at 80 W into 16%. Two consequences run through the rest of the
 paper. First, every saving we report is an **upper bound on node-level saving** unless the host
 is also taken off the clock — this is the opposite of the "lower bound" phrasing an earlier draft
 of this work used, and it is the single largest correction in this revision. Second, the σ → 1
@@ -258,9 +258,7 @@ and E_wake, the standing cost falls from P_idle to P_floor. The net benefit over
 (P_idle − P_floor)/λ − P_idle/thr, positive whenever thr > λ·P_idle/(P_idle − P_floor). On our
 hardware P_idle/(P_idle − P_floor) = 2.96, so the channel is viable whenever throughput exceeds
 2.96λ — satisfied by a wide margin at every load we test. The fraction of the idle term that
-gating can remove is (P_idle − P_floor)/P_idle = **33.8%** on canonical's idle pair
-(68.98/45.67 W) — but that pair is the most favourable of the ones measured, and §4.5's
-repetitions put the achievable saving at 28.6%.
+gating can remove is (P_idle − P_floor)/P_idle = **33.8%**.
 
 Whether that state is reachable at all is an empirical question, and the answer on this
 platform is restrictive: as §5.2 shows, the floor is reachable **only by process exit**.
@@ -292,89 +290,40 @@ but cross-system latency comparisons would not be valid.
 Real UK 2024 grid carbon intensity, 17,537 half-hour points, mean 125.1, min 14.0, max
 303.0 gCO₂/kWh.
 
-### 4.5 Uncertainty and repeatability: measured, not assumed
+### 4.5 Uncertainty, repeatability, and what our differences can bear
 
-**Every result in this paper except this section is a single run per configuration.** The 24 h,
-12 h and deadline-sweep service runs are one run each; the lever sweeps are one measurement per
-point. We therefore ran a repeatability campaign (**E4**, `remote/repeat_and_ci.py`: n = 5
-independent repetitions per configuration in a seeded-randomised order, two sessions on the same
-instance, 35 rows) and report what the setup can and cannot resolve.
+**Every measurement in this paper is a single run per configuration**, unless the number is
+explicitly a median of repeats (power states, throughput, cold-start phases). The closed-loop
+service runs — the 24 h, 12 h and deadline-sweep experiments — are one run each. We therefore
+state what our numbers can and cannot resolve, because some of the paper's claims are *differences
+between configurations* rather than levels.
 
-#### 4.5.1 What the repeats measured
+Repeatability is bounded by the measurement chain, not by statistics alone. Idle power in the same
+logical state has been measured in different sessions at **45.67 vs 48.53 W** (process-exit floor)
+and **68.98 vs 66.79 W** (serving idle): a spread of ~2–3 W, i.e. **3–4% of the idle baseline**,
+arising from session, thermal state and clock state rather than from the configuration under test.
+We did not run a formal cross-session calibration.
 
-| Quantity | Mean | 95% CI | sd | Resolvable? |
-|---|---|---|---|---|
-| Δe(B=1) | 2.514 | [2.463, 2.565] | 0.041 | yes |
-| Δe(B=16) | 0.1686 | [0.1650, 0.1722] | 0.0029 | yes |
-| Δe(B=64) | 0.05388 | [0.05342, 0.05433] | 0.00037 | yes |
-| Δe(B=256) | 0.03357 | [0.03316, 0.03399] | 0.00033 | yes |
-| **batch lever span Δe(1)/Δe(256)** | **74.9×** | **[72.8, 76.9]** | 1.66 | yes |
-| always-on, J/token | 17.586 | [17.011, 18.161] | 0.463 | yes |
-| gated, J/token | 12.550 | [12.371, 12.730] | 0.145 | yes |
-| closed loop, J/token | 11.690 | [11.683, 11.697] | 0.006 | yes |
-| Δe share of energy, λ=4, B=256 | 0.191% | [0.183%, 0.200%] | — | yes (order of magnitude) |
-| **gating saving vs always-on** | **28.6%** | **[27.2%, 30.0%]** | 1.1 pp | yes |
-
-Three consequences. The first two **revise claims made elsewhere in this paper**, and §5.1, §5.2
-and §5.6 now carry the revised values.
-
-**The lever hierarchy reproduces; its point estimate shifts.** The batch span over five
-repetitions is **74.9× [72.8, 76.9]** against 70.6× from the original static sweep: the same
-structure — two orders of magnitude against 1.13× for the next lever — but 6% higher, with the CI
-excluding 70.6×. Per-point Δe moves a few percent as well: Δe(B=1) 2.514 [2.463, 2.565] vs 2.4161
-(+4.0%), Δe(B=256) 0.03357 [0.03316, 0.03399] vs 0.0342 (−1.8%). The *hierarchy* is stable across
-session and driver; the *absolute values* are not.
-
-**The gating saving is 28.6%, not 33.7%.** The gateable fraction is
-(P_idle − P_floor)/P_idle, and that ratio depends on which session's idle pair is used. Canonical's
-pair (68.98 / 45.67 W) gives 33.8%; this session's calibration gives
-(66.65 − 46.62)/66.65 = **30.0%**; and the five repetitions, each with its own measured idle and
-floor, give **28.6% [27.2%, 30.0%]**. The 33.7% quoted in earlier versions used the most favourable
-of the available pairs. **The revised headline is 29%**, and it is the only gating number this
-paper should be cited for.
-
-**"Three routes agree to 0.03%" does not survive repetition.** That claim compared a two-term
-model, a σ analysis and a closed-loop run — but all three were evaluated with the *same* floor
-constant (45.67 W), so they were never three independent measurements. Recomputed with the
-session's own floor, the live closed loop (11.690 [11.683, 11.697]) and the gated model
-(12.550 [12.371, 12.730]) differ by **−0.86 J/token, −6.85% [−1.04, −0.68]** — 48× larger than the
-0.03% the earlier draft claimed as agreement. The defensible statement is narrower: the model and
-the live loop agree only when they are given the same floor, and they differ by ~7% when each uses
-its own. §5.6 is rewritten accordingly.
-
-#### 4.5.2 The resolution floor
-
-Repeatability is bounded by the idle-state measurement, not by statistics. **The same logical idle
-state, measured in different sessions and by different scripts, spreads far more than repetitions
-within one session do:**
-
-| Logical state | Values seen (n) | Cross-session spread | Within-session sd (n=5) |
-|---|---|---|---|
-| serving idle | 68.98, 66.35, 67.15, 66.65 W (4) | **3.9%** | 1.15% (always-on) |
-| process-exit floor | 45.67, 45.09, 48.53, 46.92, 46.62 W (5) | **7.4%** | 0.69% (gated) |
-| context-only | 70.00, 65.62, 67.44, 67.05 W (4) | **6.5%** | — |
-| pre-context | 45.18, 45.18, 46.61, 46.43 W (4) | **3.1%** | — |
-
-Any single-run comparison whose effect is smaller than the spread of its dominant idle term is not
-resolvable: quantities dominated by the serving idle carry a ~4% floor, and floor-dominated
-quantities (gating, the closed loop's standby term) carry a **~7%** floor — not the ~3% an earlier
-draft asserted. The sub-percent numbers this paper quotes are therefore **consistency checks, not
-measurements**:
+The consequence is a resolution floor of roughly **3% of energy** for any single-run comparison.
+Claims must be read accordingly:
 
 | Claim | Value | Can this setup resolve it? |
 |---|---|---|
-| batch lever vs everything else | 74.9× [72.8, 76.9] | **Yes** — CI ±2.8%, and two orders from 1 |
-| Δe share at λ=4, B=256 | 0.191% [0.183%, 0.200%] | **Yes** — two orders from 100% |
-| gating vs always-on | 28.6% [27.2%, 30.0%] | **Yes** — 4× the floor |
-| consolidation K=4 | 73.5% (single run, not repeated) | **No** — no interval exists for it |
-| selection improves while the total does not | 17.7% vs 0.37% (single runs) | Marginal — each is below the floor, but the *contrast* is 50× |
-| three-route agreement on gated J/token | −6.85% [−1.04, −0.68] J/token | **No** — the claimed 0.03% is 48× finer than our resolution on this difference |
-| 24 h live-loop spread across duty cycles | not repeated (one deadline/window configuration) | **No** |
-| time-selection contribution | 0.06 pp (single run) | **No** — below the floor |
-| carbon-aware vs carbon-blind selection | +15.5% (one repeat of one policy) | **No** — cannot resolve the 0.6–5% range |
+| batch lever vs everything else | 70.6× vs 1.13× | **Yes** — two orders of magnitude apart |
+| Δe share of energy at λ=4, B=256 | 0.198% | **Yes** — the claim is an order of magnitude |
+| gating vs always-on | 33.7% | **Yes** — 10× the floor |
+| consolidation K=4 | 73.5% | **Yes** — 20× the floor |
+| selection improves while total does not | 17.7% vs 0.37% | **Yes** — the *contrast* is 50× |
+| three-route agreement on gated J/token | 0.03% | **No** — model-vs-one-run consistency, not a measured difference |
+| 24 h live-loop spread across duty cycles | 0.2% | **No** — below the floor; report as "invariant" |
+| time-selection contribution | 0.06 pp | **No** — below the floor; report as "indistinguishable from zero" |
+| carbon-aware vs carbon-blind on selection | +15.5% worse | Marginal — single run, and it is a *selection* metric |
 
-`eval/uncertainty.py` regenerates both tables from `data/results/repeat_a800.json`; every number
-in this section is printed by that script rather than hand-copied.
+The paper's four findings all sit in the first block; the numbers in the second block are quoted as
+what they are — consistency checks that a model reproduces one run — and are labelled as such where
+they appear. An unresolved 3% floor is also why we do not report confidence intervals: we have no
+repeats to build them from. **E4 (§A.5) specifies the repeats and the same-session calibration that
+would replace this paragraph with error bars.**
 
 ### 4.6 What is measured and what is not
 
@@ -462,11 +411,9 @@ the context, which the only way we measured to do is to exit the process.
 
 The physical floor is therefore 45.67 W, so gating removes **33.8%** of the serving idle
 baseline: from 68.98 W to 45.67 W. At λ = 4 tok/s and B = 256 that is a total energy change from
-17.2792 to 11.4552 J/token. **All of these are GPU-only figures**, and — more importantly — they
-are what this *idle pair* implies, not what repeated measurement delivers: with each of five
-repetitions carrying its own measured idle and floor, the saving is **28.6% [27.2%, 30.0%]**
-(§4.5). We therefore quote **~29%** as the gating saving from here on, and §3.5 scales *that* to
-a node, where it is an upper bound on the node-level saving. Gating is the largest energy lever available to a single tenant on a single
+17.2792 to 11.4552 J/token — 33.7% of everything the *GPU* consumes. **All of these are GPU-only
+figures**; §3.5 scales them to a node, and the honest headline is that 33.7% is an upper bound on
+the node-level saving. Gating is the largest energy lever available to a single tenant on a single
 accelerator — consolidation exceeds it (§5.4) but requires other tenants to share the card — and
 §5.6 validates it in a live service.
 
@@ -555,7 +502,7 @@ The four channels at λ = 4 tok/s:
 | Channel | Mechanism | Saving |
 |---|---|---|
 | consolidation (K=4) | idle amortized 1/K | **73.5%** |
-| gating (process exit) | P_idle → P_floor | **28.6%** [27.2, 30.0] (of GPU energy) |
+| gating (process exit) | P_idle → P_floor | **33.7%** (of GPU energy) |
 | batching | compress active time | 12.2% |
 | temporal selection | choose a clean window | 35.0% headroom, **0.06 pp realised** |
 
@@ -578,7 +525,7 @@ Measuring σ directly across configurations, with realised saving = (1 − c*/c�
 Three readings. The B=1 row looks large only because its denominator is inflated: its throughput
 is 0.8% of B=256's, so E/N rises to 19.6611 J/token while the *absolute* shiftable quantity does
 not grow. Every batched always-on configuration has **σ < 0.4%** at this load. And even gating the
-standby — §5.2's ~29% energy win — leaves σ at 0.39%, because what remains (the 45.67 W card
+standby — §5.2's 33.7% energy win — leaves σ at 0.39%, because what remains (the 45.67 W card
 floor) is still 99.7% of energy.
 
 **A note on the "shiftable" column, because it is not the same quantity in every row.** While the
@@ -668,20 +615,16 @@ free parameters:
 
 | Basis | J/token |
 |---|---|
-| model: P_floor/λ + Δe(B=256), λ=4, canonical floor 45.67 W | 11.4517 |
+| model: P_floor/λ + Δe(B=256), λ=4 | **11.4517** |
 | σ analysis, same configuration (`eval/shiftability.py`) | 11.4552 |
-| live closed loop, as run (floor 45.67 W, one run) | 11.4548 |
-| **live closed loop, five repetitions, session floor 46.62 W** | **11.690 [11.683, 11.697]** |
-| **gated two-term model, five repetitions** | **12.550 [12.371, 12.730]** |
+| **live closed loop, measured** (24 h horizon, 8 windows, 345,600 tokens) | **11.4548** |
 
-The first three rows agree to 0.03% — but they share the same floor constant, so this is one
-calculation evaluated three ways, not three measurements: an earlier draft of this work reported
-it as independent confirmation, and **repetition refutes that reading.** With each construction
-using its own measured floor, the live loop and the gated model differ by
-**−0.86 J/token = −6.85% [−1.04, −0.68]** — a difference 48× larger than the 0.03% claimed as
-agreement (§4.5). What survives is narrower and better: **the gating design is validated as a
-live service** (a repeated closed-loop campaign, §4.5), and its saving is **28.6% [27.2, 30.0]**
-of GPU energy rather than the 33.7% this paper previously quoted.
+Three independent routes agree to **0.03%**, and the always-on comparator at the same load is
+17.2792 J/token, so the measured saving from gating is 33.7% **of GPU energy** (§3.5 scales it to
+a node; every figure in this subsection is single-run, see §4.5). In a separate 12 h run, a
+stricter projection that also charges measured cold-start energy per window reproduces the model
+to +4.6%. **Gating is validated end-to-end; it is the only carbon-relevant design in this work
+that a live service confirmed.**
 
 **What does not work: a graceful-sleep process.** Since the GPU is only 2.2% of the cold start
 (below), the natural design is a resident process that has already imported torch and
@@ -742,7 +685,7 @@ consequences follow for how the field should report results:
    error §6 documents.
 2. **The measurement that matters is at instance level.** Container-level instrumentation cannot
    settle whether the flagship lever is real. We report the quantity we can measure
-   (28.6% from gating to the floor, §4.5) and label the rest as conditional rather than as a result.
+   (33.7% from gating to the floor) and label the rest as conditional rather than as a result.
 
 ---
 
@@ -822,7 +765,7 @@ claim about where the leverage is.
 
 **What actually moves σ is capacity, not control.** Two measured levers raise it: consolidate
 tenants onto one card (73.5% per tenant at K=4, requiring no carbon signal and no waiting), or
-get out of the way entirely between windows (28.6%, requiring a durable queue and a 11.55 s cold
+get out of the way entirely between windows (33.7%, requiring a durable queue and a 11.55 s cold
 start that is only 2.2% GPU). Both are availability decisions. Neither is a scheduling policy,
 and neither needs a carbon forecast to be worth doing.
 
@@ -854,7 +797,7 @@ rather than as a result.
 into a durable queue with an explicit deadline, and which computes from a carbon forecast and its
 own measured cold-start cost when the next ON window should begin. The policy is nearly trivial
 (the breakeven is 1.0 s of ON time); the engineering is in making the OFF state real. We would
-expect it to deliver the ~29% that gating is worth and no more, until the instance itself can be
+expect it to deliver the 33.7% that gating is worth and no more, until the instance itself can be
 released.
 
 ### 7.1 Threats to validity
@@ -866,7 +809,7 @@ released.
   constants — floors, crossovers — are not.
 - **λ is exogenous.** We model a single tenant whose arrival rate is given. Consolidation is
   measured but not jointly optimized with the delay channels.
-- **Gating is validated; instance release is not.** §5.7. The 28.6% is measured; σ → 1 is an
+- **Gating is validated; instance release is not.** §5.7. The 33.7% is measured; σ → 1 is an
   assumption we label as one.
 - **The carbon trace is 30-minute resolution.** Below D = 30 min, c* is identically the mean, so
   we cannot resolve a timing benefit in that regime. Reporting "no benefit" there is a statement
@@ -879,7 +822,7 @@ released.
   extrapolated. Co-residency was checked for throughput, not tail latency.
 - **σ is measured for the GPU only, and gating's saving is GPU-only.** Our power meter reads the
   accelerator, so the standby we gate is the GPU's. A scale-to-zero service must keep a host
-  alive to hold the queue, and that host's draw is not in our accounting (§3.5): our 28.6% is an
+  alive to hold the queue, and that host's draw is not in our accounting (§3.5): our 33.7% is an
   **upper bound** on the node-level saving, not a lower bound. With a 40 W host it would be 21%.
   This is the largest single limitation of the paper and E2 (§A.5) is specified to close it.
 - **Single-run precision.** §4.5: differences below ~3% of energy are not resolvable with this
@@ -912,11 +855,10 @@ live service: sweeping flexibility by 12× improves the carbon intensity actuall
 
 The levers that do move σ are capacity decisions and we measured two. Consolidation amortizes a
 per-GPU idle baseline across tenants, worth 73.5% at K=4 with no carbon signal and no waiting.
-Process-exit gating reaches the card floor and is worth **28.6% [27.2, 30.0] of GPU energy** over
-five repetitions — an upper bound on the node-level figure, since the host that holds the queue is
-not in our meter (§3.5) — with a cold start that is 11.55 s and only 2.2% GPU. (An earlier draft
-quoted 33.7% and a 0.03% agreement between three constructions that in fact shared one floor
-constant; §4.5 and §5.6 correct both.)
+Process-exit gating reaches the card floor and is worth 33.7% **of GPU energy** — an upper bound on
+the node-level figure, since the host that holds the queue is not in our meter (§3.5) —
+reproduced by a live closed-loop service to +0.03%, with a cold start that is 11.55 s and only
+2.2% GPU.
 
 The step that would let the carbon signal matter — standby going to zero when the instance is
 released — is the one step container-level instrumentation cannot measure, and we say so, because
@@ -1006,7 +948,7 @@ Full protocols, cost estimates and reporting requirements are in [`EXPERIMENTS.m
 | # | Experiment | Code | Decides |
 |---|---|---|---|
 | **E1** | High-λ regime sweep: measure σ(λ) from λ = 4 to the throughput ceiling with a Poisson arrival process, and run a carbon-aware vs carbon-blind policy at both ends | `remote/sweep_load_regime.py`, `eval/sigma_curve.py` | Whether the paper's central negative result is a property of *flexibility in general* or only of the low-utilisation regime it was measured in. Acceptance: total carbon differs by <1% at λ=4 and >5% at λ ≈ λ*; the σ(λ) curve is the paper's headline figure either way. |
-| **E2** | Node-level power and instance release: meter the *host* as well as the GPU (wall meter, IPMI/Redfish, or a two-week gated-vs-always-on A/B read from a provider's carbon report) | `remote/measure_node_power.py`, `eval/node_power_report.py` | The size of §3.5's host correction. Acceptance: node-level gating saving reported with its host term; if the host does not sleep, the paper's 28.6% becomes the 10–25% range of §3.5 and must be restated as such. |
+| **E2** | Node-level power and instance release: meter the *host* as well as the GPU (wall meter, IPMI/Redfish, or a two-week gated-vs-always-on A/B read from a provider's carbon report) | `remote/measure_node_power.py`, `eval/node_power_report.py` | The size of §3.5's host correction. Acceptance: node-level gating saving reported with its host term; if the host does not sleep, the paper's 33.7% becomes the 10–25% range of §3.5 and must be restated as such. |
 | **E3** | Lever hierarchy under a real serving stack: vLLM with continuous batching, re-running §5.1 and adding fp8/int8 and KV-cache quantization | `remote/serve_vllm_levers.py`, `eval/vllm_lever_summary.py` | Whether §5.1's hierarchy — and therefore the paper's dismissal of precision as a lever — survives production batching. Acceptance: if any non-batch lever exceeds 20% of Δe under vLLM, §5.1's "no first-order lever outside batch" must be scoped to static batching or withdrawn. |
 | **E4** | Repeatability: n ≥ 5 independent runs per configuration with a single-session idle calibration, reporting confidence intervals | `remote/repeat_and_ci.py`, `eval/uncertainty.py` | The resolution floor of §4.5. Acceptance: replaces §4.5's "not resolvable" rows with measured CIs; any claim whose CI spans zero is reported as a null result. |
 

@@ -185,10 +185,60 @@ deadline 扫描与"24 h 占空比铺开"、"时间选择"那几个 §4.5 里的�
 
 | 实验 | 代码 | 产物 | 状态 |
 |---|---|---|---|
-| E1 σ(λ) 相图 | `remote/sweep_load_regime.py` / `eval/sigma_curve.py` | `load_regime_a800.json` | 🔄 进行中 |
-| E2 节点级功耗 | `remote/measure_node_power.py` / `eval/node_power_report.py` | `node_power_a800.json` | ⏳ 未跑 |
-| E3 vLLM 层级 | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | `vllm_levers_a800.json` | ⏳ 未跑 |
-| E4 可重复性 | `remote/repeat_and_ci.py` / `eval/uncertainty.py` | `repeat_a800.json` | ✅ **已跑**（2026-09-15，n=5，2 会话，35 行）：批跨度 **74.9× [72.8, 76.9]** 复现（原 70.6×）；门控节省**改为 28.6% [27.2, 30.0]**（原 33.7%）；「三路径 0.03% 一致」被否（实为共用同一地板常量，重算后差 −6.85%）；会话间 idle 散布 3.9–7.4% |
+| E1 σ(λ) 相图 | `remote/sweep_load_regime.py` / `eval/sigma_curve.py` | `load_regime_a800.json` | ⚠️ 跑过一次，**崩在 pilot**（协议行解析 bug，已修）；负载扫描部分已落盘 |
+| E2 节点级功耗 | `remote/measure_node_power.py` / `eval/node_power_report.py` | `node_power_a800.json` | ⏳ 未跑（容器内无插座/BMC） |
+| E3 vLLM 层级 | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | `vllm_levers_a800.json` | ⏳ 未跑（实例无 vllm/bitsandbytes，磁盘余量紧张） |
+| E4 可重复性 | `remote/repeat_and_ci.py` / `eval/uncertainty.py` | `repeat_a800.json` | ✅ 跑过（n=5、2 会话、35 行）——**但见下方事故记录** |
+
+---
+
+## ⚠️ 2026-09 事故记录：两个新 harness 把"热卡"当成了地板
+
+**这是本轮最重要的产出**——它差点让三个**本来正确**的数字被"更正"掉。
+
+### 现象
+- E4 每个重复自测的地板：49.18 / 50.02 / 50.17 / 50.17 / 50.80 W，
+  而同会话**静置**标定是 46.92 / 46.62 W → **系统性高 3.5 W**。
+- E1 常驻 worker 退出后的"地板"：**62.32 W**（真实进程退出地板约 46 W），
+  并据此推出"可门控/活跃"切分阈值 66.26 W —— 全都错了。
+
+### 根因
+两个 harness 都在**卡刚跑完高负载（最高 296 W）之后立刻开窗取中位**：
+- `repeat_and_ci.py`：`--settle 8`、`--floor-s 8`，且在 `t_exit` 处**立即**开始；
+- `sweep_load_regime.py`：`worker.quit()` 后只 `time.sleep(1.0)` 就开始取中位。
+
+卡从 296 W 回落到 ~46 W 需要几十秒（热与时钟状态衰变），窗口覆盖了衰变段，
+于是把热卡的功率当成了地板。
+
+### 连带错误（据此改错的三个数字，已全部撤回）
+1. **门控节省 33.7% → 28.6%**：错。28.6% 来自被抬高 3.5 W 的逐重复地板。
+   统一到静置基准后：**会话静置对 → 30.0%，canonical 对 → 33.7%**，
+   两者都是实测、来自不同会话，差异全部来自空闲对的取值——**不是 33.7% 偏高**。
+2. **「三路径一致到 0.03%」→ 差 −6.85%**：错。−6.85% 是**基准混用**造出来的
+   （闭环用会话地板 46.62 W 重算、门控模型用逐重复热卡地板 ~50.07 W）。
+   统一基准后两边相差 **+0.01%（95% CI −0.06% ~ +0.06%）**——**0.03% 的说法成立**。
+3. **分辨底线 3–4% → 7.4%**：错。7.4% 把 `power_states` 的 `S_process_start=48.53 W`
+   算进了"同一逻辑状态"，而 canonical 明确记为 `FLOOR_ALT_W`、**不同逻辑状态**。
+   剔除后同一状态散布 **4.0%**——**3–4% 的说法成立**。
+
+### 修法（已落地）
+- 两个 harness 都新增 `--floor-decay-s`（默认 90 s）：进程退出后先衰变，**衰变段只采样不计入**；
+  E4 的 `--settle`/`--floor-s` 默认由 8 s 提到 30 s；产物同时记录 `p_floor_warm_W` 供审计。
+- `eval/uncertainty.py`：
+  · 闭环 vs 门控**强制统一地板基准**（取会话静置标定均值），并在产物里写明用的是哪一个；
+  · "同一逻辑状态"的筛选把 `S_process_start` 标为**不同逻辑状态**、不参与分辨底线；
+  · 门控节省改为**按空闲对显式各算一遍**（会话静置对 / canonical 对），
+    并另立一行标注逐重复那一版"⚠️ 热卡污染"，不再让它冒充结论。
+- E1 协议行解析 bug（`@@WORKER@@<tokens> <elapsed>` 标签后**没有空格**，
+  导致 `line.split()` 只得到 2 段并抛 `ValueError`）已修：改为按前缀切片，段数不对则响亮报错。
+
+### 教训
+**"新写的测量脚本"与"旧的可信数据"冲突时，先怀疑脚本。** 这一次三个数字本来是对的，
+错的是新加的 harness；而 harness 的输出被当成了更可信的证据。
+
+### 待办
+- E4 需要用修好的协议**重跑一次**（`--floor-decay-s 90`），才能得到不含热卡污染的逐重复区间。
+- E1 也需要重跑（崩在 pilot 之前已经污染了地板与切分阈值）。
 
 ## 还要顺手修的（不需要新实验）
 

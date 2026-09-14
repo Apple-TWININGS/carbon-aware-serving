@@ -1,6 +1,6 @@
 {
  "schema": "uncertainty/v1",
- "generated_utc": "2026-09-14T23:19:59Z",
+ "generated_utc": "2026-09-14T23:56:08Z",
  "script": "eval/uncertainty.py",
  "artifact": {
   "path": "D:\\my_projects\\carbon-aware-serving\\data\\results\\repeat_a800.json",
@@ -603,6 +603,46 @@
    "floor_key": "serving"
   },
   {
+   "id": "gating_saving",
+   "group": "derived",
+   "label": "门控相对 always-on 的节省（会话静置标定对）",
+   "unit": "frac",
+   "values": [
+    0.3002940849715672
+   ],
+   "n": 1,
+   "mean": 0.3002940849715672,
+   "sd": null,
+   "ci_low": null,
+   "ci_high": null,
+   "ci_method": "pair_explicit",
+   "ci_reason": "空闲对是标定值、只有一对，因此没有重复区间；区间来自 §4.5 的逐重复那一行（但那行受热卡污染）",
+   "crosses_zero": null,
+   "exceeds_floor": null,
+   "floor_key": "process_exit_floor",
+   "basis_note": "空闲对 = 会话静置标定均值(n=2) 66.90 W / 46.77 W + Δe(B=256) 均值 0.0336 J/tok；**不是**逐重复热卡读数"
+  },
+  {
+   "id": "gating_saving_canonical_pair",
+   "group": "derived",
+   "label": "门控节省（canonical 空闲对 68.98/45.67 W）",
+   "unit": "frac",
+   "values": [
+    0.3372674576121524
+   ],
+   "n": 1,
+   "mean": 0.3372674576121524,
+   "sd": null,
+   "ci_low": null,
+   "ci_high": null,
+   "ci_method": "pair_explicit",
+   "ci_reason": "同上一行；差异全部来自空闲对的取值",
+   "crosses_zero": null,
+   "exceeds_floor": null,
+   "floor_key": "process_exit_floor",
+   "basis_note": "论文其它数字所用的一对；与上一行的差全部来自空闲对的取值，两者都是实测、来自不同会话"
+  },
+  {
    "n": 5,
    "values": [
     0.26695918973470456,
@@ -624,8 +664,8 @@
    "rel_half_width": 0.04899651451129845,
    "excludes_zero": true,
    "exceeds_floor": false,
-   "id": "gating_saving",
-   "label": "门控相对 always-on 的节省",
+   "id": "gating_saving_per_rep_warm",
+   "label": "门控节省（逐重复自测对，⚠️ 热卡污染）",
    "unit": "frac",
    "group": "campaign",
    "floor_key": "process_exit_floor"
@@ -635,28 +675,30 @@
    "n_b": 5,
    "floor_frac": 0.07387364171283764,
    "n": 5,
-   "mean": -0.8601498677879338,
+   "mean": 0.0015374994255559216,
    "sd": null,
    "values": null,
    "min": null,
    "max": null,
-   "diff": -0.8601498677879338,
-   "ci_low": -1.0401330832308995,
-   "ci_high": -0.680166652344968,
+   "diff": 0.0015374994255559216,
+   "ci_low": -0.005630145243364,
+   "ci_high": 0.008705144094475844,
    "ci_method": "student_t_welch",
    "ci_reason": "至少一侧 n<8：Welch t 区间（df≈4.0, t95=2.776）",
-   "ci_half_width": 0.17998321544296575,
-   "rel_half_width": 0.014340924284840337,
-   "excludes_zero": true,
+   "ci_half_width": 0.007167644668919922,
+   "rel_half_width": 0.0006111769631457083,
+   "excludes_zero": false,
    "exceeds_floor": false,
    "id": "closed_loop_vs_gated",
    "group": "derived",
    "label": "闭环实测与模型路径（gated）之差",
    "unit": "J/token",
-   "rel_diff": -0.06853608041840484,
-   "mean_a": 11.69017198512251,
-   "mean_b": 12.550321852910443,
-   "floor_key": "process_exit_floor"
+   "rel_diff": 0.00013111802868360475,
+   "mean_a": 11.727609352335998,
+   "mean_b": 11.726071852910442,
+   "floor_key": "process_exit_floor",
+   "floor_basis_W": 46.769999999999996,
+   "basis_note": "两边都按统一地板基准重算（会话静置标定均值(n=2)=46.77 W）；混用基准会造出假的差值"
   }
  ],
  "variance_split": [
@@ -777,8 +819,8 @@
     {
      "label": "power_states_a800.json S_process_start",
      "value_W": 48.53,
-     "source": "remote/measure_power_states.py（论文 §4.5 把它与 45.67 W 当作同一逻辑状态的两个会话；canonical 记为 FLOOR_ALT_W 并提醒不可直接比较）",
-     "comparable_same_logical_state": true
+     "source": "remote/measure_power_states.py ⚠️ **不同逻辑状态**：进程启动 vs 进程退出。canonical 把它记为 FLOOR_ALT_W 并明确「与闭环不可直接比较」——因此它**不参与**分辨底线（曾把它算进去，把地板散布从 4.0% 抬到 7.4%）",
+     "comparable_same_logical_state": false
     },
     {
      "label": "repeat_a800.json session#0 (2026-09-14T22:23:22Z)",
@@ -799,9 +841,9 @@
    "max_W": 48.53,
    "spread_W": 3.4399999999999977,
    "spread_frac": 0.07387364171283764,
-   "n_comparable": 5,
-   "spread_W_comparable": 3.4399999999999977,
-   "spread_frac_comparable": 0.07387364171283764,
+   "n_comparable": 4,
+   "spread_W_comparable": 1.8299999999999983,
+   "spread_frac_comparable": 0.03971785132935427,
    "campaign_entries": 2,
    "campaign_spread_W": 0.30000000000000426
   },
@@ -941,7 +983,7 @@
   },
   {
    "claim": "gating vs always-on",
-   "value": "28.61% [27.21%, 30.01%]",
+   "value": "30.03%（无区间：pair_explicit）",
    "resolvable": "**Yes** — 效应是底线的 4 倍",
    "basis": "逐重复 1 - J_gated/J_always_on"
   },
@@ -959,8 +1001,8 @@
   },
   {
    "claim": "three-route agreement on gated J/token",
-   "value": "闭环 vs 模型路径：-0.8601 J/token （相对 -6.85%）[95% CI -1.0401, -0.6802]；区间不跨 0：两条路径的差可分辨",
-   "resolvable": "**No** — 声称的一致性只有 0.03%，而本设置对这条差值的分辨率是 ±1.43%（约 48 倍粗）；但现在至少有区间，不再是「两次单跑恰好一致」",
+   "value": "闭环 vs 模型路径：+0.0015 J/token （相对 +0.01%）[95% CI -0.0056, +0.0087]；区间**跨 0**：两条路径的差在这个设置下不可分辨（零结果）",
+   "resolvable": "**No** — 声称的一致性只有 0.03%，而本设置对这条差值的分辨率是 ±0.06%（约 2 倍粗）；但现在至少有区间，不再是「两次单跑恰好一致」",
    "basis": "repeat_a800.json gated vs closed_loop（两样本区间）"
   },
   {
