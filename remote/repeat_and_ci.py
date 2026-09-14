@@ -835,7 +835,18 @@ def run_closed_loop_unit(args, unit: dict, calib: dict,
         return _error_rows(args, unit, session_id, started,
                            f"闭环运行失败 rc={proc.returncode}（日志 {log}）")
     d = json.loads(work.read_text(encoding="utf-8"))
-    pc = d.get("projected_corrected", {})
+    # ⚠️ 键名必须是 `projected`：`remote/serve_closed_loop.py` 写的是
+    #    {"measured": …, "projected": …}（折算到 H_sim 的那一份就是**修正后**公式）。
+    #    此前这里写成 `d.get("projected_corrected", {})` —— 该键从不存在，于是拿到空 dict，
+    #    在真机第一轮闭环单元上抛 KeyError('E_active_J')，白烧一次开机。
+    #    现在改成：找不到就**响亮报错并列出产物实际有的键**，而不是静默用空 dict。
+    pc = d.get("projected")
+    if not isinstance(pc, dict) or "E_active_J" not in pc:
+        return _error_rows(
+            args, unit, session_id, started,
+            "闭环产物缺少 projected.E_active_J（schema 不符）；"
+            f"顶层键={sorted(d.keys())}，projected 键="
+            f"{sorted(pc.keys()) if isinstance(pc, dict) else type(pc).__name__}")
     h_sim = float(d["horizon_h"]) * 3600.0
     on_real = float(pc.get("on_real_s", 0.0))
     idle_sim = max(h_sim - on_real, 0.0)
