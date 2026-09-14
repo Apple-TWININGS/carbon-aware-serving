@@ -1,0 +1,20 @@
+{
+ "init": {
+  "pid1_lstart": null,
+  "pid1_uptime_s": 23768,
+  "pid1_raw": "Sat Sep 12 15:31:57 2026",
+  "proc_uptime": null,
+  "host_uptime_s": 776071.51,
+  "pid1_lstart_epoch": 1789198317.0,
+  "pid1_lstart_iso": "2026-09-12T15:31:57"
+ },
+ "probe_wall_start": 1789222086.0822506,
+ "phases_s": {
+  "context": 0.24557924270629883,
+  "tokenizer": 0.2860121726989746,
+  "weights": 4.120818853378296,
+  "first_token": 0.44206714630126953
+ },
+ "from_probe_to_serving_s": 8.528457164764404,
+ "note": "云侧调度那一段（用户在控制台点开机 → 容器 init）无法从容器内测量，本文件只覆盖 容器 init → 可服务 这一段。"
+}
