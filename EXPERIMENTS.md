@@ -66,11 +66,28 @@ python eval/<analysis>.py
 **判据**：
 
 - **支持论文**：λ=4 时两条策略总量差 <1%；在可行区间内（λ 接近但不超 λ_gate）
-  差异显著变大；σ(λ) 曲线与 `P_idle/λ / (P_idle/λ + Δe)` 的算术预测在 ±20% 内。
+  差异显著变大；σ(λ) 与 `Δe / (P_idle/λ + Δe)` 的算术预测在 ±20% 内。
+  （⚠️ σ 的定义全仓库统一为 **Δe 占比**，见 `eval/shiftability.py`；它只占总能量 0.198%
+  的那一侧。**不要**把它写成 `P_idle/λ / (…)`——那是它的补集（99.8%），
+  写反会让"σ<0.4%"变成"σ>99%"。分析脚本两个都打印，但**以 Δe 占比为准**。）
 - **不利于论文**：整个可行区间内差异都 <1%。那么论文主线改写为——"调度自由度不在 λ，
   而在实例边界"，λ* 只作为空闲项与增量项的交点，不再作为"转机"。
 
-**成本**：单卡 3–5 小时（dry-run 估：负载扫描 ≈26 min + 各 λ 的策略窗口）。
+**跑法**（`--policy-lambdas auto` 会挑 λ=4 与最接近 λ* 的点，但后者默认会被跳过）：
+
+```bash
+# λ=4 那一对：约 18 min；负载扫描另需约 26 min
+python scripts/remote_run.py remote/sweep_load_regime.py /root/autodl-tmp/lever_audit
+# 想在 λ≈λ* 处也拿到策略对照，必须把策略批调大（否则 λ_gate≈1989 < λ*=2016，门控跟不上）：
+#   --policy-batch 320 → λ=2016 可行（C=1，约 177 窗口，≈112 min/策略）
+python scripts/remote_run.py remote/sweep_load_regime.py /root/autodl-tmp/lever_audit \
+    -- --policy-batch 320 --out /root/autodl-tmp/lever_audit/load_regime_a800.json
+python scripts/fetch_results.py load_regime_a800.json
+python eval/sigma_curve.py
+```
+
+**成本**：单卡 1–3 小时（dry-run 估：负载扫描 ≈26 min；λ=4 策略对 ≈18 min；
+若加 `--policy-batch 320` 的高 λ 对照，再加约 4 小时）。
 
 **这张图是论文的招牌**：σ(λ) + λ* 标注 + 文献工作所处区间。无论如何都要出。
 
@@ -123,11 +140,17 @@ python eval/<analysis>.py
 **判据**：
 
 - **支持论文**：batch 的动态范围仍是其余杠杆的 ≥10 倍，且非 batch 杠杆都 <20%。
-- **不利于论文**：任一非 batch 杠杆 >20% ⇒ `PAPER.md` §5.1 的措辞必须从
+- **不利于论文**：任一非 batch 杠杆 ≥1.20× ⇒ `PAPER.md` §5.1 的措辞必须从
   "batch 之外没有一阶杠杆"退回 "在静态批服务模型下…"，并把量化重新列为第二阶杠杆。
   （§5.1 现已加了这条 caveat，E3 的作用是把它变成实测。）
+- **第三种结果（本卡很可能落到这里）**：fp8 权重与 fp8 KV 缓存需要 SM89+，
+  而 A800 是 **SM80**，vLLM 的 fp8 路径大概率返回 `unsupported`。那么该杠杆应记为
+  **undecidable，而不是"无影响"**——两者是完全不同的结论，分析脚本会分开报。
+  想让它可判：装 `bitsandbytes` 走 int8，或把 `--precisions` 指向已量化的
+  GPTQ/AWQ 模型（网格是 CLI 驱动的）。
 
-**成本**：单卡 4–6 小时（含 vLLM 与量化权重的准备）。
+**成本**：单卡 4–6 小时（dry-run 默认网格 19 行 / 9 个引擎，估 ≈46 min，
+跑起来后按实测自校准）。
 
 ---
 
@@ -148,8 +171,13 @@ python eval/<analysis>.py
 - 输出一张"量 / 均值 / 95% CI / 会话间成分 / 能否分辨"的表，直接替换
   `PAPER.md` §4.5 的第二张表。
 - 任何 CI 跨 0 的结论一律写成**零结果**（例如时间选择通道：预期落在这里）。
+- CI 方法按 n 自动选：**n ≥ 8 用 bootstrap（20000 次重采样），n < 8 用 Student-t**
+  （n=5 时 bootstrap 只有 C(9,5)=126 个不同重采样，尾部被截断）。默认 n=5 ⇒ 用 t。
 
-**成本**：单卡 6–10 小时（多为挂机）。
+**成本**：默认计划 ≈38 min（4 态单会话标定 + 10 个重复单元）。⚠️ 默认计划**不含**
+deadline 扫描与"24 h 占空比铺开"、"时间选择"那几个 §4.5 里的量——它们在 claims 表里
+会打印 **not measured**。要把预算花出去：`--unit-gap-s`、`--horizon-h`，或跨天用
+`--resume`（同一 `--out`/n/seed/batches/lam）——**跨日期重复才是"会话间方差"的来源**。
 
 ---
 

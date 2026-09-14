@@ -49,6 +49,7 @@ import math
 import random
 import statistics
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -214,7 +215,8 @@ def describe_diff(a: list[float], b: list[float], *, rng: random.Random,
                   f"（df≈{df:.1f}, t95={tc}）")
     half = (hi - lo) / 2.0
     ref = max(abs(ma), abs(mb), 1e-12)
-    out.update({"n": min(na, nb), "mean": diff, "min": None, "max": None,
+    out.update({"n": min(na, nb), "mean": diff, "sd": None, "values": None,
+                "min": None, "max": None,
                 "diff": diff, "ci_low": lo, "ci_high": hi, "ci_method": method,
                 "ci_reason": reason, "ci_half_width": half,
                 "rel_half_width": abs(half / ref),
@@ -684,8 +686,9 @@ def claims_table(doc: dict, qs: dict, bs: dict, floors: dict) -> list[dict]:
     sel = 1.0 - best["weighted_wake_carbon"] / base["weighted_wake_carbon"]
     rows.append({
         "claim": "selection improves while total does not",
-        "value": (f"{sel:.1%} (selection, canonical) vs 0.37% "
-                  f"(total energy; **PAPER.md §4.5 原文，本产物未测**)"),
+        "value": (f"{sel:.1%} (selection, canonical) vs **0.37%** (total energy; "
+                  f"**引用 PAPER.md §4.5 原文**——canonical.DEADLINE_SWEEP 未存"
+                  f"固定视界的总能量，本脚本不替它编一个数)"),
         "resolvable": f"**No** — 本产物未重复该量；且 0.37% 远低于底线 "
                       f"{floors['worst']:.1%}",
         "basis": "canonical.DEADLINE_SWEEP（选取最优行）",
@@ -754,13 +757,18 @@ def claims_table(doc: dict, qs: dict, bs: dict, floors: dict) -> list[dict]:
     for r in rows_of(doc, "closed_loop"):
         pol = r.get("policy")
         break
+    # token 加权唤醒碳强度：碳感知反而更脏——**由 canonical 的实测值算出**，不手抄
+    _duty = C.CLOSED_LOOP["always_on_duty"]["weighted_wake_carbon"]
+    _stz = C.CLOSED_LOOP["scale_to_zero"]["weighted_wake_carbon"]
+    sel_worse = _stz / _duty - 1.0
     rows.append({
         "claim": "carbon-aware vs carbon-blind on selection",
-        "value": ("+15.5% worse（canonical.CLOSED_LOOP 的负结果，**单次运行**；"
+        "value": (f"+{sel_worse:.1%} worse（= {_stz} / {_duty} − 1，算自 "
+                  f"canonical.CLOSED_LOOP 的唤醒碳强度；**单次运行**；"
                   f"本产物只重复了 policy={pol} 的一个配置）"),
         "resolvable": ("**No** — 本产物只重复了单一策略，两次单跑的对照仍分辨不出 "
                        "0.6%–5% 的差别"),
-        "basis": "canonical.CLOSED_LOOP",
+        "basis": "canonical.CLOSED_LOOP（weighted_wake_carbon）",
     })
 
     # ---- 本产物新增：重复本身带来的可分辨结论 ----
@@ -996,8 +1004,22 @@ def main() -> int:
     }
     json_out = Path(args.json_out)
     json_out.parent.mkdir(parents=True, exist_ok=True)
-    json_out.write_text(json.dumps(out_doc, ensure_ascii=False, indent=1),
-                        encoding="utf-8")
+    text = json.dumps(out_doc, ensure_ascii=False, indent=1)
+    # 写盘失败也**不能静默**：这个产物是 §4.5 表格的唯一可再生成来源。
+    # 三次重试是为 Windows 上偶发的文件占用/杀软锁（本会话真的碰到过一次：
+    # 表格打印完整、退出码 1、json 未生成；随后 4 次同样的运行全部成功且无法复现）。
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            json_out.write_text(text, encoding="utf-8")
+            last_err = None
+            break
+        except OSError as e:
+            last_err = e
+            time.sleep(0.5)
+    if last_err is not None:
+        print(f"[error] 写 {json_out} 失败（已重试 3 次）：{last_err}", file=sys.stderr)
+        return 1
     print(f"[write] {json_out}")
     return 0
 

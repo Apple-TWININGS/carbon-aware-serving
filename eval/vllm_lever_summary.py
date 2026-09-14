@@ -334,8 +334,68 @@ def print_comparability(doc: dict, idle: float, canonical_idle: float) -> list[s
     print("       -> **绝对 Δe 不可跨会话直接并排**（空闲地板本身随卡/会话漂移），"
           "可并排的是动态范围（比值）")
     warns.append("绝对 Δe 跨会话不可直接比（只比值可比）")
+
+    # 逐行 / 逐杠杆的结构性检查：这些错了，动态范围就不是该杠杆的动态范围
+    row_warns = check_row_consistency(doc)
+    if row_warns:
+        for w in row_warns:
+            print(f"  WARN {w}")
+        warns.extend(row_warns)
+    else:
+        print("  OK   逐行结构检查通过：每个杠杆组内其余旋钮固定，"
+              "且请求数足以撑起声明的并发")
     for a in doc.get("comparability_assumptions", []) or []:
         print(f"  INFO {a}")
+    return warns
+
+
+# 每个杠杆组内**必须固定**的其它旋钮（否则动态范围不可归因于该杠杆）
+FIXED_WITHIN_LEVER = {
+    "concurrency": ("precision", "kv_dtype", "speculative", "prompt_chars", "new_tokens"),
+    "precision": ("concurrency", "kv_dtype", "speculative", "prompt_chars", "new_tokens"),
+    "kv_dtype": ("concurrency", "precision", "speculative", "prompt_chars", "new_tokens"),
+    "speculative": ("concurrency", "precision", "kv_dtype", "prompt_chars", "new_tokens"),
+    "prompt_len": ("concurrency", "precision", "kv_dtype", "speculative", "new_tokens"),
+    "out_len": ("concurrency", "precision", "kv_dtype", "speculative", "prompt_chars"),
+}
+
+
+def check_row_consistency(doc: dict) -> list[str]:
+    """产物内部的可比性守卫（都来自「动态范围必须归因于该杠杆」这一条）。
+
+    1. 请求数必须 >= 声明的并发。若远端用 `--requests-per-slot` 交少了请求，
+       `max_num_seqs=256` 那一行可能只跑到几十个并发 —— 高端的 Δe 会被高估，
+       batch 的动态范围随之下滑，而原因不在调度器、在扫描参数。
+    2. 每个杠杆组内「其余旋钮」必须固定（EXPERIMENTS.md：「其余条件固定」下扫描）。
+    3. 组内输出长度均值的偏差要小（抖动是确定性的，各配置应当是同分布）。
+    """
+    warns: list[str] = []
+    rows = [r for r in doc.get("rows", []) if r.get("status") == STATUS_OK]
+
+    for r in rows:
+        req, c = r.get("requests"), r.get("concurrency")
+        if isinstance(req, int) and isinstance(c, int) and req < c:
+            warns.append(f"{r.get('row_id')}: requests={req} < concurrency={c} —— "
+                         f"实际并发被请求数卡住，该行不能当作 max_num_seqs={c} 的点"
+                         f"（batch 动态范围会被低估）")
+
+    groups = group_rows(doc)
+    for kind, keys in FIXED_WITHIN_LEVER.items():
+        ok = [r for r in groups.get(kind, []) if r.get("status") == STATUS_OK]
+        if len(ok) < 2:
+            continue
+        for k in keys:
+            vals = sorted({str(r.get(k)) for r in ok})
+            if len(vals) > 1:
+                warns.append(f"[{kind}] 组内 {k} 不固定（{vals}）："
+                             f"没有做到「其余条件固定」，该组的动态范围不可归因于它")
+        means = [r.get("out_len_mean") for r in ok
+                 if isinstance(r.get("out_len_mean"), (int, float))]
+        if kind != "out_len" and len(means) >= 2:
+            lo, hi = min(means), max(means)
+            if lo > 0 and hi / lo > 1.10:
+                warns.append(f"[{kind}] 组内 out_len_mean 从 {lo:.1f} 变到 {hi:.1f} "
+                             f"（>10%）：输出长度没固定住，与静态批不可比")
     return warns
 
 

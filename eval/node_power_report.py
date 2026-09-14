@@ -76,11 +76,10 @@ MISSING_HELP = """\
       -- --redfish-url https://<bmc>/redfish/v1/Chassis/<id>/Power \\
          --redfish-user <u> --redfish-password <p> --windows-per-arm 30
 
-取回（注意：scripts/fetch_audit.py 的 FILES 里还没有这一项，得手动取）：
-  scp root@<host>:/root/autodl-tmp/lever_audit/node_power.json \\
-      data/results/node_power_a800.json
-  # 或者：
-  python -c "import os,paramiko,t; ..."   # 或自行用 sftp
+取回（产物已在 scripts/fetch_audit.py 的白名单里：node_power.json → node_power_a800.json）：
+  python scripts/fetch_audit.py
+  # 若只想取这一件，也可以手动：
+  # scp root@<host>:/root/autodl-tmp/lever_audit/node_power.json data/results/node_power_a800.json
 
 然后再跑本脚本。
 """

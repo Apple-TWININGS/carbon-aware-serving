@@ -49,6 +49,17 @@ always-on / gated 的每 token 能量带有真实的会话间方差，而不是�
         --out /root/autodl-tmp/lever_audit/repeat.json
     # 只跑 batch 网格（例如碳轨迹不在机器上时）
     python repeat_and_ci.py --units grid
+    # 跨日期续跑同一个产物：每个会话各带一份同会话标定
+    python repeat_and_ci.py --resume --out /root/autodl-tmp/lever_audit/repeat.json
+
+本地分析（`eval/uncertainty.py`）读的是 `data/results/repeat_a800.json`，
+而 `scripts/fetch_audit.py` 的 FILES 表里**目前没有** repeat.json 的映射
+（本脚本不能改那个文件）。取回时要么在那里加一行
+
+    ("/root/autodl-tmp/lever_audit/repeat.json",
+     "data/results/repeat_a800.json"),
+
+要么用 sftp/scp 手工拷成 `data/results/repeat_a800.json`。
 
 本脚本**不 import torch**（除了被 spawn 的子进程模式），因此 --dry-run / --help
 在没有 GPU、没装 torch 的机器上也能跑。
@@ -543,6 +554,11 @@ def load_resume_state(out: Path, args) -> tuple[dict, set]:
     if [int(b) for b in doc.get("batches", [])] != args.batches:
         raise SystemExit(f"{out} 记的 batches={doc.get('batches')} 与本次 "
                          f"{args.batches} 不一致——续跑必须用同一网格")
+    if int(doc.get("seed", -1)) != args.seed:
+        raise SystemExit(f"{out} 记的 seed={doc.get('seed')} 与本次 {args.seed} 不一致"
+                         f"——换 seed 会换掉随机化顺序，续跑必须用同一 seed")
+    if doc.get("lam") is not None and abs(float(doc["lam"]) - args.lam) > 1e-9:
+        raise SystemExit(f"{out} 记的 lam={doc.get('lam')} 与本次 {args.lam} 不一致")
     # "已完成"只认 **rows**：行是测量的证据。`order` 只是调度记录，若两者不一致
     # （例如手工裁剪过产物），以行为准——否则会以为某个单元跑过而其实没有数据。
     done = {(r.get("unit_kind"), int(r["rep"]))
@@ -805,7 +821,8 @@ def run_closed_loop_unit(args, unit: dict, calib: dict,
            "--horizon-h", str(args.horizon_h), "--lam", str(args.lam),
            "--compression", str(args.compression), "--trace", str(args.trace),
            "--trace-offset-h", str(args.trace_offset_h), "--deadline-h",
-           str(args.deadline_h), "--model", args.model, "--out", str(work)]
+           str(args.deadline_h), "--carbon-q", str(args.carbon_q),
+           "--model", args.model, "--out", str(work)]
     log = work.with_suffix(".log")
     with log.open("w", encoding="utf-8") as fh:
         proc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT,
@@ -946,6 +963,14 @@ def main() -> int:
     args.units = [x.strip() for x in str(args.units).split(",") if x.strip()]
     if args.work_dir is None:
         args.work_dir = str(Path(args.out).parent)
+    # 入口校验放在派发之前：--dry-run 也必须校验，否则"计划"会静静地展示一个空计划
+    if not args.batches:
+        raise SystemExit("--batches 不能为空")
+    bad_units = [u for u in args.units if u not in ("grid", "closed_loop")]
+    if bad_units or not args.units:
+        raise SystemExit(f"--units 只认 grid / closed_loop，收到 {bad_units or args.units}")
+    if args.n_repeats < 1:
+        raise SystemExit("--n-repeats 必须 >= 1（CI 至少要 n>=2，E4 要求 n>=5）")
 
     # ---- 子进程模式 ----
     if args.child == "serving":
@@ -961,8 +986,6 @@ def main() -> int:
         print_dry_run(args)
         return 0
 
-    if not args.batches:
-        raise SystemExit("--batches 不能为空")
     interval_s = 1.0 / args.sampling_hz
     rng = random.Random(args.seed)
     full_plan = build_plan(args, rng)
@@ -1013,6 +1036,17 @@ def main() -> int:
     doc["session_id"] = session_id
     doc["calibration"] = cal
     _write(doc, out)
+
+    # 标定失败就不要往下跑 6–10 小时：先如实报错。服务态空闲是 Δe 的口径基线；
+    # 闭环单元还要用同会话的进程退出地板。
+    st = cal.get("states", {})
+    if not st.get("serving", {}).get("n"):
+        raise SystemExit(f"标定失败：服务态空闲没有采到任何样本（检查 --model 与 "
+                         f"nvidia-smi 是否可用）。产物已写到 {out}，但 rows 为空。")
+    if any(u["kind"] == "closed_loop" for u in plan) \
+            and not st.get("process_exit_floor", {}).get("n"):
+        raise SystemExit(f"标定失败：进程退出地板没有采到任何样本，而闭环单元的待机项"
+                         f"要用它。改用 --units grid，或先修好标定。产物：{out}")
 
     for unit in plan:
         t_start = time.time()

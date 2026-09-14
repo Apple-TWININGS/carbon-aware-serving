@@ -710,23 +710,55 @@ class Runner:
         return int(min(n, args.max_requests))
 
     def _request_pairs(self, point: dict, n_requests: int) -> list[tuple[str, int]]:
-        """确定性长度抖动：同一 (seed, prompt, out_len) 下长度序列是同一前缀。
+        """确定性长度抖动，且**任何偶数长度的前缀均值都等于标称长度**。
 
-        抖动是**必要**的：请求同长时所有序列同时结束，running 队列整批换血，
+        抖动是**必要**的：请求同长时所有序列同时结束、running 队列整批换血，
         continuous batching 就退化成了一次次静态批。抖动让批组合真的在变。
+
+        但抖动必须是**镜像**的：取 [lo, hi, lo+1, hi-1, ...] 这样的序列，每两个
+        元素的和恒为 lo+hi，于是任意偶数长度前缀的 `out_len_mean` 都正好是标称长度。
+        若改成随机取样再取前缀（第一版就是这么写的），不同并发取的前缀长度不同，
+        各行的平均输出长度就会漂到 ±10% —— 那时「并发杠杆」里混进了「长度杠杆」，
+        与静态批也不可比。`eval/vllm_lever_summary.py` 会检查这一点。
         """
         args = self.args
-        rng = random.Random(f"{args.seed}|{point['prompt']}|{point['out_len']}")
-        lo = max(1, int(round(point["out_len"] * (1.0 - args.length_jitter))))
-        hi = max(lo, int(round(point["out_len"] * (1.0 + args.length_jitter))))
-        pool = [(PROMPTS[point["prompt"]], rng.randint(lo, hi))
-                for _ in range(args.max_requests)]
-        return pool[:n_requests]
+        L = int(point["out_len"])
+        lo = max(1, int(round(L * (1.0 - args.length_jitter))))
+        hi = max(lo, int(round(L * (1.0 + args.length_jitter))))
+        span = hi - lo + 1
+        order: list[int] = []
+        for k in range(span // 2):
+            order.append(lo + k)
+            order.append(hi - k)
+        if span % 2:
+            order.append(lo + span // 2)
+        # 只置换「镜像对」的顺序（对内的两个值始终相邻），偶数前缀的均值仍是中点
+        rng = random.Random(f"{args.seed}|{point['prompt']}|{L}")
+        pairs_idx = [order[i:i + 2] for i in range(0, len(order) - len(order) % 2, 2)]
+        rng.shuffle(pairs_idx)
+        flat = [v for pair in pairs_idx for v in pair]
+        if span % 2:
+            flat.append(order[-1])
+        mid = int(round((lo + hi) / 2.0))
+        if n_requests <= 1:
+            seq = [mid]
+        elif n_requests % 2:
+            # 奇数个请求：前面凑成整数对（均值 = 中点），最后补一个中点值 -> 均值仍精确
+            seq = [flat[i % len(flat)] for i in range(n_requests - 1)] + [mid]
+        else:
+            seq = [flat[i % len(flat)] for i in range(n_requests)]
+        prompt = PROMPTS[point["prompt"]]
+        return [(prompt, v) for v in seq]
 
     def _run_point(self, step: dict) -> dict:
         args = self.args
         point = step["point"]
         n_requests = self._requests_for(step["engine"])
+        c = int(step["engine"]["max_num_seqs"])
+        if n_requests < c:
+            print(f"    [warn] requests={n_requests} < max_num_seqs={c}：实际并发撑不到"
+                  f"声明值，这一行的 Δe 会偏高、batch 动态范围会被低估。"
+                  f"提高 --requests-per-slot 或 --max-requests。", flush=True)
         attempt = 0
         while True:
             pairs = self._request_pairs(point, n_requests)
@@ -968,9 +1000,11 @@ def build_engine(LLM, args, engine: dict):
     kw = engine_kwargs(args, engine)
     try:
         return LLM(**kw), kw
-    except TypeError as exc:
+    except (TypeError, ValueError) as exc:
+        # 老版 vLLM 用 speculative_model= / num_speculative_tokens=，不是 speculative_config=。
+        # 只有错误信息确实与 speculative 有关才降级重试；其余异常原样抛出
+        # （例如「fp8 不支持」必须如实落到 row['error'] 里，而不是被吞掉）。
         if "speculative_config" in kw and "speculative" in str(exc).lower():
-            # 老版 vLLM 用 speculative_model= / num_speculative_tokens=
             kw.pop("speculative_config")
             kw["speculative_model"] = engine["speculative"]
             kw["num_speculative_tokens"] = int(args.num_speculative_tokens)

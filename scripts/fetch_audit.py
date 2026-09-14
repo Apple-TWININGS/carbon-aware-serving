@@ -36,6 +36,16 @@ FILES = [
      "data/results/cl_duty_a800.json"),
     ("/root/autodl-tmp/lever_audit/cl_stz.json",
      "data/results/cl_stz_a800.json"),
+    # 四个待跑实验的产物（见 EXPERIMENTS.md）。远端默认 --out 名与这里一一对应；
+    # 本地落地名与 eval/*.py 及 eval/canonical.py::PENDING_EXPERIMENTS 一致。
+    ("/root/autodl-tmp/lever_audit/load_regime.json",
+     "data/results/load_regime_a800.json"),      # E1 σ(λ)
+    ("/root/autodl-tmp/lever_audit/node_power.json",
+     "data/results/node_power_a800.json"),       # E2 节点级功耗
+    ("/root/autodl-tmp/lever_audit/vllm_levers.json",
+     "data/results/vllm_levers_a800.json"),      # E3 vLLM 层级
+    ("/root/autodl-tmp/lever_audit/repeat.json",
+     "data/results/repeat_a800.json"),           # E4 可重复性
 ]
 
 ROOT = Path(__file__).resolve().parents[1]

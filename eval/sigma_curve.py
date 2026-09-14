@@ -59,15 +59,10 @@ HOWTO = """\
 缺失产物必须报错退出，不得回退到硬编码数字）。请按顺序做：
 
   # 1) 远端跑 E1（先 --dry-run 看成本预估与可行性表）
-  python scripts/remote_run.py remote/sweep_load_regime.py /root/autodl-tmp/lever_audit \\
-      -- --out /root/autodl-tmp/lever_audit/load_regime_a800.json
+  python scripts/remote_run.py remote/sweep_load_regime.py /root/autodl-tmp/lever_audit
 
-  # 2) 取回本地（fetch_audit.py 的文件表未含本产物；用 fetch_results.py 直接取）
-  python scripts/fetch_results.py load_regime_a800.json
-  #    若远端是按 EXPERIMENTS.md 通用协议 3 命名（load_regime.json），则：
-  #    python scripts/fetch_audit.py   # 跑一遍既有的其余凭据
-  #    python scripts/fetch_results.py load_regime.json
-  #    Move-Item data/results/load_regime.json data/results/load_regime_a800.json
+  # 2) 取回本地：产物已在 fetch_audit.py 的白名单里（load_regime.json → load_regime_a800.json）
+  python scripts/fetch_audit.py
 
   # 3) 再跑本脚本
   python eval/sigma_curve.py
