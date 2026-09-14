@@ -212,6 +212,13 @@ GATEABLE_SPLIT_BAND_W = (CONTEXT_FLOOR_W, CONTEXT_ONLY_W)
 
 # 闭环实测（remote/serve_closed_loop.py，见 LEVER_AUDIT §E.6）
 #
+# ⚠️ 本块的 CLOSED_LOOP 与 DEADLINE_SWEEP 都是**修复前阈值**跑的：`carbon_mean` 用的是
+# 「偏移→轨迹末尾」的均值而不是视界窗口均值，`carbon_threshold` 因此偏松
+# （见 FORMULA_AUDIT.md 的 F1）。引用时只能引其**能量与选择**两列；碳账面列需重跑。
+# `data/results/pilot_a800.json`（= 同一轮 12h 运行的中间产物，由 scripts/fetch_pilot.py 取回）
+# 是这条记录的原始凭据：它的 carbon_mean=125.119 正是**年均值**，而该 12h 视界的真实均值
+# 是 60.21 gCO2/kWh —— 这就是为什么「五次唤醒都远低于均值」那句话在正确基线下不成立。
+
 # 有判别力的轨迹窗口：偏移 1999h 的 12 模拟小时，λ=4 tok/s，跑到队列排空。
 # 两个策略的唤醒序列**不同**（否则对照无判别力，见 tests/test_canonical.py）。
 CLOSED_LOOP = {
