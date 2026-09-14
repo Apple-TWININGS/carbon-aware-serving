@@ -313,18 +313,22 @@ def _pump(stream, sink: list) -> None:
         sink.append(line)
 
 
-def _read_until(p: subprocess.Popen, prefix: str, timeout_s: float) -> str | None:
+def _read_until(p: subprocess.Popen, prefix: str, timeout: float) -> str | None:
     """读到以 prefix 开头的一行为止。
 
     ⚠️ 必须用读线程 + 轮询，不能在主线程上直接 `readline()`：阻塞读无法被超时打断，
     一旦子进程卡住（模型下载、CUDA 初始化挂起）就是无限等待。`--unit-timeout-s`
     只有在超时**真的**生效时才有意义。
     子进程结束（EOF）或超时都返回 None，调用方负责收尸。
+
+    ⚠️ 形参名为 `timeout`：三个调用点（标定 READY / 单元 READY / 单元 RESULT）都用
+    `timeout=` 传参。此前定义写成 `timeout_s` 而调用用 `timeout=`，在真机第一次跑标定
+    时就抛 `TypeError`（dry-run 不会走到这条路径，故未被离线测试发现）。
     """
     sink: list = []
     th = threading.Thread(target=_pump, args=(p.stdout, sink), daemon=True)
     th.start()
-    deadline = time.time() + timeout_s
+    deadline = time.time() + timeout
     seen = 0
     while time.time() < deadline:
         while seen < len(sink):
