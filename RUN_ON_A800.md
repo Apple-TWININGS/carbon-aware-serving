@@ -53,10 +53,32 @@ AutoDL 控制台 → 文件 → `/root/autodl-tmp/casb_real/` → 下载 `power_
   时拒绝输出，绝不编造。真实 H2O 需在 GPU 上实现 K/V 投影 keep-mask 后置 `True` 才可用。
 - **MMLU/GSM8K**：用 `lm-evaluation-harness`（真实 few-shot），本库不伪造分数。
 
+## 3.1 三条真机纪律（都是烧掉实例换来的）
+
+1. **静置 90 s 再读地板。** 负载结束后功率要 **50 s** 才进 ±1 W（`probe_power_decay`），
+   地板本身还有 ~1.8 W 热历史依赖。`--floor-decay-s 90` 是默认值，不是可选项。
+2. **`P_idle` 必须与它要结账的那段时间处在同一热状态。** 这是本仓库栽过**五次**的坑，
+   最近一次见 `FORMULA_AUDIT.md` B3：同一个 λ=4 点，冷卡上账目偏 **+0.65%**，
+   紧接重负载 + 20 s 冷却后偏 **+9.56%**。低负载下空闲项占 E/N 的 90–99.8%，
+   所以**每个负载点都应重测一次同状态空闲**（探针里是 `--serving-settle-s` 的晚读数）。
+3. **点间冷却 ≥ 50 s，不要用 20 s。** 20 s 是早期扫描的用法，它让低负载点带着上一个
+   重负载点的余温结账 —— 而这**只会让 σ 看起来更小**，把所有「省碳」主张往下压：
+   不是保守，是错。
+
+不确定某个脚本该怎么用时，先跑 `--dry-run`：它会打印计划、判据、成本预估与
+**它不测什么**，不碰 GPU、不写产物。
+
 ## 4. 复现命令一览
 
 ```bash
 python scripts/fetch_carbon.py --source uk --year 2024          # 真实 UK 碳强度（本机/网络）
 python scripts/fetch_carbon.py --source egrid --subregion CAMX  # 真实 CAISO（需 eGRID xlsx）
 bash scripts/run_casb_full.sh                                   # A800 全自动：采集→回放→Pareto→Table1
+
+# 单卡实测实验与探针（薄封装，另有远程执行通道 scripts/remote_run.py）
+python remote/probe_power_decay.py --dry-run        # 回地板要多久
+python remote/probe_sampling_rate.py --dry-run      # 采样率敏感性
+python remote/probe_gap_power.py --dry-run          # 间隙功率轨迹（P3）
+python remote/probe_gap_power.py --dry-run --mode thermal   # 冷/热臂判决（P4）
+python eval/gap_power_report.py                     # 离线读数：P3/P4 + E1 残差归因
 ```
