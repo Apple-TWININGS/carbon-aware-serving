@@ -136,6 +136,7 @@ def _gpu_list() -> list[dict]:
 
 class Replica:
     def __init__(self, model: str, backend: str, max_new_tokens: int):
+        self.backend = backend
         self.max_new_tokens = max_new_tokens
         if backend == "vllm":
             from vllm import LLM, SamplingParams            # noqa: PLC0415
@@ -592,7 +593,163 @@ def run_point(args, lam: float, worker: PersistentWorker, sampler: Sampler,
     return row
 
 
+def run_heavy(args, worker: PersistentWorker, sampler: Sampler,
+              p_idle_W: float) -> dict:
+    """重负载臂：满批背靠背打 N 秒（复刻 E1 里 λ=6651 那个点的热负载）。"""
+    print(f"\n[重负载臂] 满批背靠背 {args.heavy_seconds:.0f} s"
+          f"（批={args.max_batch} 请求），之后冷却 {args.hot_cooldown_s:.0f} s"
+          f"（=E1 的点间冷却）", flush=True)
+    tokens = calls = 0
+    t0 = time.time()
+    while time.time() - t0 < args.heavy_seconds:
+        got, _el = worker.gen(args.max_batch)
+        tokens += got
+        calls += 1
+    t1 = time.time()
+    led = load_ledger(sampler.samples, t0, t1, p_idle_W, tokens)
+    row = {"kind": "heavy", "calls": calls, "tokens_served": tokens, **led}
+    print(f"       {led.get('tok_per_s', float('nan')):>8.1f} tok/s  "
+          f"P_active {led.get('p_active_W', float('nan')):>7.2f} W  "
+          f"温度 {led.get('temp_C_median', float('nan')):.1f} C", flush=True)
+    return row
+
+
+def run_thermal(args, worker: PersistentWorker, sampler: Sampler,
+                p_idle_ref_W: float, p_idle_early_W: float) -> dict:
+    """P4 判决实验：**同一个 λ=4 点**，冷卡一次、热卡一次。
+
+    动机（P3 的结论指向这里）
+    ------------------------
+    P3 测到：突发结束后 ~1–2 s 功率就落到一个「准空闲电平」，而该电平**比会话开头测的
+    P_idle 高**，高出多少随卡温单调（38 °C:+0.61 W / 41 °C:+2.25 W / 52 °C:+10.83 W）。
+    两项式把那段时间一律按 P_idle 记账，于是低负载点的账目误差 =
+    偏移 × 阈值以下时长 / token 数。
+
+    E1 的 λ=4 点正好是**整轮最后一个**、紧跟最热的 λ=6651 之后（点间冷却仅 20 s），
+    它的阈值以下平均功率 74.83 W 对应偏移 +5.72 W，而模型用的是会话**开头**的
+    P_idle=69.11 W ⇒ 残差 +1.89 J/token，正好等于观测的 +1.873。E1 那一轮温度是 nan，
+    所以无法自证。本实验就是把这件事**重放一遍并当場判定**：
+
+      冷臂  静置后直接测 λ=4            → 期望偏移小、误差小
+      热臂  紧接 180 s 重负载 + 20 s 冷却 → 期望偏移大、误差大（复刻 E1 的 7%）
+      每个臂都用**两种 P_idle**各算一次模型：
+        · P_idle_ref（会话开头测的，E1 的协议）
+        · 该臂结束后的静置读数（同热状态，修好后的协议）
+      若「热臂 + ref」≈7% 而「热臂 + 同状态」≈0.3%，则 7% 是**协议产物**，不是物理。
+    """
+    worker = PersistentWorker(_worker_argv(args))
+    print("  [4] 冷臂/热臂共用同一进程（保证只有温度在变）", flush=True)
+    time.sleep(args.worker_warmup_s)
+
+    def _arm(tag: str) -> dict:
+        row = run_point(args, args.arm_lambda, worker, sampler, p_idle_ref_W)
+        state = idle_window(sampler, args.post_idle_seconds)
+        row["post_idle_W"] = state["median_W"]
+        row["post_idle_n"] = state["n"]
+        row["arm"] = tag
+        return row
+
+    cold = _arm("cold")
+    print(f"      冷臂结束后的静置读数 {cold['post_idle_W']:.2f} W"
+          f"（温度 {cold.get('temp_C_median', float('nan')):.1f} C）", flush=True)
+    print(f"      静置 {args.settle_between_s:.0f} s", flush=True)
+    time.sleep(args.settle_between_s)
+
+    heavy = run_heavy(args, worker, sampler, p_idle_ref_W)
+    time.sleep(args.hot_cooldown_s)
+
+    hot = _arm("hot")
+    print(f"      热臂结束后的静置读数 {hot['post_idle_W']:.2f} W"
+          f"（温度 {hot.get('temp_C_median', float('nan')):.1f} C）", flush=True)
+
+    worker.quit()
+    print("\n  [5] worker 已退出", flush=True)
+    time.sleep(args.floor_decay_s)
+    after = idle_window(sampler, args.idle_seconds)
+
+    # 每个臂用两种 P_idle 各算一次模型账目
+    arms = {}
+    for row in (cold, hot):
+        bursts = row.pop("_bursts")
+        t0, t1 = row.pop("_t0"), row.pop("_t1")
+        variants = {}
+        for tag, pidle in (("session_start", p_idle_ref_W),
+                           ("early", p_idle_early_W),
+                           ("same_state", row["post_idle_W"])):
+            if not _isnum(pidle) or pidle <= 0:
+                continue
+            led = load_ledger(sampler.samples, t0, t1, pidle, row["tokens_served"])
+            variants[tag] = {
+                "p_idle_W": pidle,
+                "E_per_tok_model": led.get("E_per_tok_model"),
+                "model_err": led.get("model_err"),
+                "excess_J_per_tok": led.get("excess_J_per_tok"),
+                "p_sub_excess_W": led.get("p_sub_excess_W"),
+                "E_per_tok_measured": led.get("E_per_tok_measured"),
+                "idle_J_per_tok": led.get("idle_J_per_tok"),
+                "delta_e_J_per_tok": led.get("delta_e_J_per_tok"),
+            }
+        row["model_variants"] = variants
+        row["n_bursts"] = len(bursts)
+        arms[row["arm"]] = row
+
+    out = {
+        "mode": "thermal",
+        "purpose": ("同一个 λ=4 点，冷卡 vs 热卡（热卡复刻 E1 的协议：紧接重负载 + "
+                    "20 s 冷却），判定 E1 的低 λ 残差是不是「用会话开头的 P_idle 去结"
+                    "热状态下的账」造成的"),
+        "model": args.model, "backend": args.backend, "gpu": _gpu_list(),
+        "sampling_interval_s": args.sampling_interval,
+        "loaded_sample_thr_W": LOADED_SAMPLE_THR_W, "margin_s": MARGIN_S,
+        "p_floor_W": None, "p_floor_after_W": after["median_W"],
+        "p_idle_ref_W": p_idle_ref_W, "p_idle_early_W": p_idle_early_W,
+        "floor_after_probe": after,
+        "arm_lambda": args.arm_lambda, "heavy_seconds": args.heavy_seconds,
+        "hot_cooldown_s": args.hot_cooldown_s,
+        "post_idle_seconds": args.post_idle_seconds,
+        "settle_between_s": args.settle_between_s,
+        "arms": arms, "heavy": heavy,
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "note": ("每个臂都用三种 P_idle 各算一次模型；判据是「热臂+会话开头 P_idle」"
+                 "复现 E1 的残差、而「热臂+同状态 P_idle」把它消掉"),
+    }
+    return out
+
+
 def do_dry_run(args, lambdas: list[float]) -> int:
+    if args.mode == "thermal":
+        cost = (2 * args.floor_decay_s + 3 * args.idle_seconds
+                + args.worker_warmup_s + args.serving_settle_s
+                + 2 * (args.load_seconds + args.post_idle_seconds)
+                + args.settle_between_s + args.heavy_seconds
+                + args.hot_cooldown_s + 90)
+        print("=" * 90)
+        print("计划（P4 冷/热臂判决实验；--dry-run：不做任何 GPU 工作、不写产物）")
+        print("=" * 90)
+        print(f"  模型      {args.model}")
+        print(f"  模块      可导入: "
+              + ", ".join(f"{n}={'有' if find_spec(n) else '无'}"
+                          for n in ("torch", "transformers", "vllm")))
+        print(f"  GPU       {_gpu_list() or '查不到（dry-run 不影响）'}")
+        print(f"  被判定的点 λ={args.arm_lambda:g} tok/s，每臂 {args.load_seconds:.0f} s；"
+              f"R={args.tokens_per_req} token/请求；单次 burst 上限 {args.max_batch} 请求")
+        print(f"  阶段      ①静置 {args.floor_decay_s:.0f}s→地板  ②worker 起"
+              f"→早读数（+{args.worker_warmup_s:.0f}s）→静置 {args.serving_settle_s:.0f}s"
+              f"→**会话开头 P_idle**")
+        print(f"            ③**冷臂** λ={args.arm_lambda:g}（{args.load_seconds:.0f}s）"
+              f"→ 臂后静置读数 {args.post_idle_seconds:.0f}s")
+        print(f"            ④静置 {args.settle_between_s:.0f}s → **重负载臂** "
+              f"{args.heavy_seconds:.0f}s（满批背靠背）")
+        print(f"            ⑤冷却 {args.hot_cooldown_s:.0f}s（**= E1 的点间冷却**）"
+              f"→ **热臂** λ={args.arm_lambda:g}（{args.load_seconds:.0f}s）"
+              f"→ 臂后静置读数")
+        print(f"            ⑥worker 退出 → 静置 {args.floor_decay_s:.0f}s → 地板复测")
+        print(f"  成本预估  ≈ {cost / 60:.0f} min（含模型加载 ~90 s）")
+        print("\n  判据：热臂用「会话开头 P_idle」结账应复现 E1 的低 λ 残差（≈+7%）；"
+              "换成同状态读数应把残差消到 ~0.3%。")
+        print("  两个臂共用同一 worker 进程，只有温度在变；逐点记温度。")
+        print("  只测 GPU；间隙期主机功耗未测（E2 的题目）。")
+        return 0
     print("=" * 84)
     print("计划（--dry-run：不做任何 GPU 工作、不写产物）")
     print("=" * 84)
@@ -635,6 +792,15 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--worker", action="store_true")
     ap.add_argument("--n-req", type=int, default=0)
+    ap.add_argument("--mode", default="gaps", choices=["gaps", "thermal"],
+                    help="gaps=P3 间隙轨迹；thermal=P4 冷/热臂判决实验")
+    ap.add_argument("--arm-lambda", type=float, default=4.0,
+                    help="thermal 模式被判定的那个 λ（仓库工作点）")
+    ap.add_argument("--heavy-seconds", type=float, default=180.0)
+    ap.add_argument("--hot-cooldown-s", type=float, default=20.0,
+                    help="重负载臂到热臂之间的冷却——默认 20 s，正是 E1 的点间冷却")
+    ap.add_argument("--post-idle-seconds", type=float, default=20.0)
+    ap.add_argument("--settle-between-s", type=float, default=45.0)
     ap.add_argument("--backend", default="transformers",
                     choices=["transformers", "vllm"])
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -677,7 +843,8 @@ def main() -> int:
     sampler = Sampler(args.sampling_interval, args.gpu)
     sampler.start()
     print("=" * 84)
-    print("P3 间隙功率轨迹探针")
+    print("P3 间隙功率轨迹探针" if args.mode == "gaps"
+          else "P4 冷/热臂判决实验（同一个 λ 点，冷卡 vs 热卡）")
     print("=" * 84)
     print(f"  GPU: {_gpu_list()}")
     print(f"  跑前静置 {args.floor_decay_s:.0f} s（清掉上一轮的热历史）", flush=True)
@@ -708,6 +875,50 @@ def main() -> int:
     print(f"      服务态空闲 P_idle（渐近，模型口径）: {p_idle_W:.2f} W  "
           f"(n={serving['n']})；早读数差 "
           f"{serving_early['median_W'] - p_idle_W:+.2f} W", flush=True)
+
+    if args.mode == "thermal":
+        doc = run_thermal(args, worker, sampler, p_idle_W,
+                          serving_early["median_W"])
+        doc["p_floor_W"] = p_floor_W
+        doc["floor_probe"] = probe
+        doc["serving_idle_probe"] = serving
+        doc["serving_idle_early_probe"] = serving_early
+        doc["serving_settle_s"] = args.serving_settle_s
+        outp = Path(args.out)
+        outp.parent.mkdir(parents=True, exist_ok=True)
+        outp.write_text(json.dumps(doc, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+        print(f"\n[写出] {outp}")
+        print("\n" + "=" * 100)
+        print("P4 判决表：同一个 λ=4 点，冷卡 vs 热卡（热臂复刻 E1 协议）")
+        print("=" * 100)
+        print(f"  P_floor {p_floor_W:.2f} W；会话开头 P_idle {p_idle_W:.2f} W"
+              f"（早读数 {serving_early['median_W']:.2f} W）")
+        print(f"  重负载臂 {doc['heavy'].get('tok_per_s', float('nan')):.0f} tok/s，"
+              f"温度 {doc['heavy'].get('temp_C_median', float('nan')):.1f} C")
+        hdr = (f"  {'臂':>6}{'温度C':>8}{'阈值以下W':>11}{'偏移W':>9}"
+               f"{'E/N实测':>10}"
+               f"{'模型@会话开头':>14}{'误差':>9}"
+               f"{'模型@同状态':>13}{'误差':>9}")
+        print(hdr)
+        print("  " + "-" * (len(hdr) - 2))
+        for tag in ("cold", "hot"):
+            a = doc["arms"].get(tag)
+            if not a:
+                continue
+            v_ref = a["model_variants"].get("session_start", {})
+            v_own = a["model_variants"].get("same_state", {})
+            print(f"  {tag:>6}{a.get('temp_C_median', float('nan')):>8.1f}"
+                  f"{a.get('p_sub_mean_W', float('nan')):>11.2f}"
+                  f"{(a.get('p_sub_excess_W') or float('nan')):>9.2f}"
+                  f"{a.get('E_per_tok_measured', float('nan')):>10.4f}"
+                  f"{v_ref.get('E_per_tok_model', float('nan')):>14.4f}"
+                  f"{100 * v_ref.get('model_err', float('nan')):>8.2f}%"
+                  f"{v_own.get('E_per_tok_model', float('nan')):>13.4f}"
+                  f"{100 * v_own.get('model_err', float('nan')):>8.2f}%")
+        print("\n  判据：热臂在「会话开头 P_idle」下复现 E1 的残差（≈+7%），而换成本臂"
+              "结束后的同状态读数就把残差消掉 ⇒ 那是**协议产物**，不是两项式的缺陷。")
+        return 0
 
     rows: list[dict] = []
     for i, lam in enumerate(lambdas):

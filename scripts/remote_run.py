@@ -24,6 +24,14 @@ def connect_sftp():
 
 
 def main() -> int:
+    # Windows 控制台默认 GBK：远端脚本的汇总行里有 `⇒`（U+21D2）之类不在 GBK 的字符，
+    # 直接写 stdout 会抛 UnicodeEncodeError —— 于是**远端成功、本地报错**，
+    # 而且正好卡在最后几行（最该看到的那段）。reconfigure 一次即可。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     if len(sys.argv) < 2:
         print(__doc__)
         return 2
@@ -69,8 +77,19 @@ def main() -> int:
     e = err.read().decode("utf-8", "replace")
     if e.strip():
         print(f"\n[stderr]\n{e}")
+    # ⚠️ 必须取远端退出码。此前这里硬写 `return 0`，于是**远端脚本崩了本地也报成功**
+    # （真机事故：P3 的 worker 抛 AttributeError，本地却看到 exit code 0）。
+    # 本仓库的纪律是「失败要响亮」——拿不到退出码本身就当作失败。
+    try:
+        rc = out.channel.recv_exit_status()
+    except Exception as exc:                                    # noqa: BLE001
+        print(f"[warn] 拿不到远端退出码（{type(exc).__name__}: {exc}）——按失败处理")
+        rc = 1
+    if rc != 0:
+        print(f"\n[remote exit code: {rc}] 远端脚本失败——上方输出是它的日志，"
+              f"产物不可信（本仓库不写常量兜底）")
     cli.close()
-    return 0
+    return rc
 
 
 if __name__ == "__main__":
