@@ -1194,3 +1194,58 @@ paper's thesis and its refutation. Full protocols, cost estimates and reporting 
 **Retracted:** CASB's +3.08% headline (§6.1–6.2). An earlier draft also retracted a perplexity
 figure for windowed sparse attention; that result is not about carbon and lives in
 `DSA_BASELINE.md`.
+
+### A.6 Environment fingerprint: what makes two collections comparable
+
+Every collection writes `ENV.json` beside its `power_log.csv`, and the same three hashes go into
+`MANIFEST.environment`. They answer three *different* questions, and conflating them is the mistake
+this section exists to prevent.
+
+| Hash | Covers | Question it answers |
+|---|---|---|
+| **`env_hash`** | Invariants: ECC mode, **L2 cache size**, the GPU's **NUMA node**, VBIOS, board/part numbers, PDI, Inforom and ECC-object versions, PCIe link, max clocks, power limits, MIG/persistence, CPU model and microcode, NUMA split, driver/CUDA/torch versions | *Are these two collections from the same environment?* **This is the reproducibility criterion.** |
+| `q_hash` | The **whole** `nvidia-smi -q` output, canonicalized | The "all fields" backstop: fields NVIDIA adds later are covered automatically |
+| `state_hash` | Telemetry: `power.draw`, temperature, current clocks, utilization, … | *Were the two collections taken in the same state?* |
+
+**`state_hash` is not evidence of reproducibility, and we say so in the artifact itself.** It is a
+snapshot of an unstable signal: `power.draw` is a different number a second later, and temperature
+climbs monotonically under load. Two equal `state_hash` values are a coincidence, not a
+demonstration; two unequal ones do not indicate an error. Its only legitimate use is *explaining* a
+difference — "this CSV was taken on a cold card at idle, that one after a saturating load". The
+claim of reproducibility attaches to `env_hash`, which is the field to compare when a replication
+fails.
+
+Three normalization decisions in `q_hash` came from measuring the machine, not from taste:
+
+1. **Hierarchical paths rather than bare labels.** The A800's `-q` exposes 153 distinct leaf labels,
+   of which **28 are duplicated**: `current` alone appears **7 times** (MIG Mode, ECC Mode, Power
+   Smoothing …). Without the section path, a change in one is indistinguishable from a change in
+   another.
+2. **Sorted canonical lines.** One `-q` invocation never matches the next byte-for-byte — the first
+   difference is the `Timestamp` — and the order of sections is not contractual. Sorting makes the
+   hash invariant to output order.
+3. **Process rows are dropped wholesale.** They are ordered by PID, and the PID differs every run,
+   so keeping them would make `q_hash` change on exactly the machines where it is most needed. On an
+   idle card the process block is empty, which is why this is easy to miss while testing.
+
+We did not assert that these three steps suffice — we made the property **self-testing**
+(`python -m casb.measurement.env --q-stability`, which exits non-zero when it fails). That
+diagnostic immediately found a leak our first implementation had missed: the PCIe **throughput
+counters** (`pci/tx throughput = 400 KB/s`) are live telemetry too, and two consecutive invocations
+produced different `q_hash` values. With them excluded, three consecutive `-q` dumps reduce to
+**90 identical canonical lines** (113 telemetry lines dropped), `q_hash` is bit-identical across
+independent invocations, and `state_hash` changes as it should. The three hashes behave as designed
+only because the design was measured, not because it was asserted.
+
+The raw `nvidia-smi -q` output cannot simply be hashed: it interleaves live telemetry with identity,
+so a raw hash changes on every invocation and carries no information. Identity and state must be
+separated *before* hashing.
+
+Two further properties of this instrument were measured rather than assumed. **L2 cache size is not
+obtainable from `nvidia-smi`**: `l2_cache_size` is not a valid query field, and `-q -d ECC` reports
+only `SRAM L2 : N/A`. It comes from the CUDA device properties (40.0 MiB on our A800); where no
+source is available the value is recorded as `null` with the missing source named, never as `0`,
+because a zero would make two different cards look identical. And **the PCI bus ID must be
+normalized** — `nvidia-smi` reports `00000000:52:00.0` while sysfs expects `0000:52:00.0`. Without
+that, `/sys/bus/pci/devices/<bdf>/numa_node` never resolves and the NUMA node silently reads as
+`null`, which is one of the most common real reasons two same-model cards disagree.

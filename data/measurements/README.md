@@ -32,14 +32,31 @@ ENV.json         — 环境指纹全文：不变量 / 遥测 / 原始 nvidia-smi
 
 | 哈希 | 覆盖什么 | 用途 |
 |---|---|---|
-| `env_hash` | 不变量：ECC 开关、**L2 cache 大小**、GPU 挂在哪颗 **NUMA node**、VBIOS、板号/料号、PDI、Inforom/ECC 对象版本、PCIe 链路、最大时钟、功率上下限、MIG/persistence、CPU 型号与微码、NUMA 切分、driver/CUDA/torch | **"是不是同一台机器"的判据** |
-| `q_hash` | `nvidia-smi -q` **全文**，但先剔除遥测行 | "全字段"的兜底：NVIDIA 新加字段会自动进来 |
+| `env_hash` | 不变量：ECC 开关、**L2 cache 大小**、GPU 挂在哪颗 **NUMA node**、VBIOS、板号/料号、PDI、Inforom/ECC 对象版本、PCIe 链路、最大时钟、功率上下限、MIG/persistence、CPU 型号与微码、NUMA 切分、driver/CUDA/torch | **"是不是同一台机器"的判据；可复现性看它** |
+| `q_hash` | `nvidia-smi -q` **全文**归一化后（带层级路径 + 剔遥测 + **排序**） | "全字段"的兜底：NVIDIA 新加字段会自动进来 |
 | `state_hash` | 遥测：power.draw、温度、当前时钟、占用率… | 反向用：判断两次采集**状态**是否一致（冷卡/空闲/满载） |
 
-⚠️ 为什么不能"把 `nvidia-smi -q` 直接哈希"：`-q` 里**混着活遥测**，
-直接哈希每次都不一样，哈希立刻失去意义。所以遥测必须被**显式剔除**进另一个哈希。
+⚠️ **`state_hash` 不是可复现性证明**，产物里也这么写着：它抓的是**不稳定信号**的快照
+（`power.draw` 下一秒就是另一个值、温度随负载单调爬）。两个相同的 `state_hash` 是好运，
+不同的也不说明谁错。它唯一的正当用途是**解释**差异——
+"这份是冷卡空闲时采的，那份是满载之后采的"。**判可复现性看 `env_hash`。**
 
-⚠️ 两个真机实测的坑（都写进了模块注释，免得再踩）：
+⚠️ 为什么不能"把 `nvidia-smi -q` 直接哈希"：`-q` 里**混着活遥测**，
+直接哈希每次都不一样，哈希立刻失去意义。所以遥测必须在哈希**之前**被分离出去。
+
+⚠️ `q_hash` 的三步归一化，每一步都对应一个实测到的坑：
+
+1. **带层级路径**：A800 的 `-q` 有 153 个叶子标签，其中 **28 个重名**——`current` 一个就出现
+   **7 次**（MIG Mode / ECC Mode / Power Smoothing …）。不带路径，改了一个分不清是哪个。
+2. **排序**：`-q` 每次输出都不逐字节相同（第一处差异就是 `Timestamp`），而节顺序也没有契约。
+   排序之后，**输出顺序怎么抖都不影响哈希**。
+3. **进程行整块丢弃**：它们按 **PID** 排序、PID 每次都变，留着会让 `q_hash` 在**有进程运行
+   的机器上**每次都变——而空闲卡上进程块是空的，所以这个问题在测试时特别容易漏掉。
+
+`q_hash_meta` 记着 `kept / dropped / sections / driver_version`：万一哪天驱动把所有标签都改了名，
+`kept` 会塌下来，一眼就能分辨"环境真变了"和"厂商改了字段名"。
+
+⚠️ 另外两个真机实测的坑（都写进了模块注释，免得再踩）：
 - **L2 cache 拿不到就是拿不到**：`l2_cache_size` **不是**合法 query 字段，
   `nvidia-smi -q -d ECC` 只给 `SRAM L2 : N/A`。⇒ 只能从 CUDA 设备属性取
   （torch 的 `get_device_properties().L2_cache_size`，A800 实测 **40.0 MiB**）；
@@ -54,7 +71,16 @@ ENV.json         — 环境指纹全文：不变量 / 遥测 / 原始 nvidia-smi
 python -m casb.measurement.env                                   # 打印本机指纹摘要
 python -m casb.measurement.env --json /tmp/env_a.json            # 落盘
 python -m casb.measurement.env --diff a/ENV.json b/ENV.json      # 差在哪个字段（逐字段列出）
+python -m casb.measurement.env --q-stability                     # ⭐ 自测：q_hash 稳不稳
 ```
+
+**`--q-stability` 是这条性质的自测工具**，不是可选项。它的由来：第一版归一化"自认为剔干净了"，
+结果连续两次跑出**不同的 `q_hash`**；逐行查出差的就是 `pci/tx throughput = 400 KB/s` vs `600 KB/s`
+（PCIe 吞吐计数器是活遥测）。修好后实测：连续 3 次 `-q`，规范行逐行一致（keep 90 / drop 113），
+`q_hash` 两次独立调用完全相同，而 `state_hash` 照常变——三个哈希各司其职。
+
+> 教训写在这里：**「我以为剔干净了」不算数，得有一个可自测的性质。**
+> 所以这条诊断留在了工具里（`stable=False` 时非零退出），而不是只在这份文档里说一句"应该稳"。
 
 ## 快速复现
 

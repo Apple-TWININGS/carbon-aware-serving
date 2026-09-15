@@ -52,6 +52,7 @@ import platform
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
@@ -125,6 +126,11 @@ Q_VOLATILE_LABELS = (
     "violation", "throttle", "sync boost", "sw power cap",
     "retired pages", "remapped rows", "ecc errors", "single bit", "double bit",
     "aggregate", "volatile", "last violation", "time",
+    # ⚠️ `throughput` 是靠真机诊断补进来的：第一版连续两次跑出**不同的 q_hash**，
+    # 逐行查出差的就是 `pci/tx throughput = 400 KB/s` vs `600 KB/s`。
+    # 这条教训值得留着：**"我以为剔干净了"不算数，得有个可自测的性质**
+    # （所以有了 `--q-stability`）。同一节里还有几个 PCIe 计数器，一并剔掉。
+    "throughput", "unsupported requests", "l0 to recovery", "replay",
 )
 
 # 归一化成 null 的"没有值"写法（两条通道写法不同，必须统一，否则哈希分家）
@@ -156,34 +162,101 @@ def is_volatile_field(field: str) -> bool:
     return field in STATE_QUERY_FIELDS
 
 
-def strip_volatile_q_lines(text: str) -> str:
-    """把 `nvidia-smi -q` 文本里的**遥测行**删掉，其余原样保留（归一去尾空白）。
+def _norm_label(s: str) -> str:
+    """标签归一：小写、折叠空白、去尾冒号。"""
+    return re.sub(r"\s+", " ", s.strip().rstrip(":")).lower()
 
-    ⚠️ 实现要点：先按行取"标签"（`Label : value` 的 Label），
-    只有当一个标签里**没有**任何不变量标签（如 `ECC Mode`）时，才按遥测标签表剔除。
-    否则 `ECC Mode` 会被 `ECC Errors` 那条规则误伤。
-    """
-    inv_labels = {k.lower() for k in Q_INVARIANT_KEYS}
-    out = []
-    for ln in text.splitlines():
-        s = ln.rstrip()
-        m = re.match(r"^\s*([^:]{2,40}?)\s*:\s*(.*)$", s)
-        if m:
-            label = m.group(1).strip().lower()
-            if label in inv_labels:
-                out.append(s)                         # 明确的板级不变量：先留下
-                continue
-            if any(v in label for v in Q_VOLATILE_LABELS):
-                continue                              # 遥测：剔除
-            out.append(s)                             # 其余：保留（"全字段"兜底）
-        elif not s.strip():
+
+def _norm_value(s: str) -> str:
+    """值归一：折叠空白；空值统一成空串（`[N/A]` / `N/A` / `-` 都算没有）。"""
+    v = re.sub(r"\s+", " ", s.strip())
+    return "" if v.lower() in _NULLISH or v == "-" else v
+
+
+def _q_nodes(text: str) -> list[dict]:
+    """把 `-q` 按**缩进**解析成树（`-q` 的层级是靠缩进表达的，不是靠空行）。"""
+    roots: list[dict] = []
+    stack: list[dict] = []
+    for raw in text.splitlines():
+        if not raw.strip():
             continue
+        indent = len(raw) - len(raw.lstrip())
+        node = {"indent": indent, "text": raw.rstrip(), "children": []}
+        while stack and stack[-1]["indent"] >= indent:
+            stack.pop()
+        (stack[-1]["children"] if stack else roots).append(node)
+        stack.append(node)
+    return roots
+
+
+def _has_colon_desc(node: dict) -> bool:
+    return any(":" in c["text"] or _has_colon_desc(c) for c in node["children"])
+
+
+def _walk_q(nodes: list[dict], path: list[str], out: list[str],
+            meta: dict) -> None:
+    inv_labels = {k.lower() for k in Q_INVARIANT_KEYS}
+    for n in nodes:
+        s = n["text"].strip()
+        if ":" in s:
+            label, val = s.split(":", 1)
+            lab = _norm_label(label)
+            # **带层级路径**——这是关键：实测 153 个叶子标签里有 28 个重名
+            # （`current` 出现 7 次：MIG Mode / ECC Mode / Power Smoothing …），
+            # 不带路径就分不出是哪一节在变。
+            key = "/".join([*path, lab]) if path else lab
+            if lab in inv_labels:
+                out.append(f"{key} = {_norm_value(val)}")      # 板级不变量：先留下
+                meta["kept"] += 1
+            elif any(v in key for v in Q_VOLATILE_LABELS):
+                meta["dropped_volatile"] += 1                   # 遥测：剔除
+            else:
+                out.append(f"{key} = {_norm_value(val)}")
+                meta["kept"] += 1
+            _walk_q(n["children"], [*path, lab], out, meta)
+        elif _has_colon_desc(n):
+            # 无冒号但**有带冒号的后代** ⇒ 它是节名，进路径
+            _walk_q(n["children"], [*path, _norm_label(s)], out, meta)
+            meta["sections"] += 1
         else:
-            # 无冒号的行：`ECC Mode` 这种节名，或 `==============NVSMI LOG==============`
-            if any(v in s.lower() for v in ("timestamp",)):
-                continue
-            out.append(s)
-    return "\n".join(out)
+            # 无冒号且**没有带冒号的后代** ⇒ 纯数据行（`Processes` 里的 PID/显存行）。
+            # ⚠️ 必须扔掉：那些行按 PID 排序、PID 每次都不一样，
+            # 留着会让 q_hash 在**有进程运行的机器上**每次都变（空闲机器上反而看不出来）。
+            meta["dropped_dataline"] += 1
+
+
+def normalize_q(text: str) -> tuple[list[str], dict]:
+    """把 `-q` 归一成**稳定、可哈希**的规范行集合。
+
+    三步（每一步都对应一个实测到的坑）：
+
+    1. **层级路径**：`mig mode/current = Disabled` 而不是 `current = Disabled`
+       —— 实测 153 个叶子标签里 28 个重名，`current` 一个就重 7 次。
+    2. **剔除遥测**：按**完整路径**匹配遥测子串表（`宁可多剔，不可漏剔`）。
+       纯数据行（进程列表）**整块丢弃**——它们按 PID 排序，留着必然抖动。
+    3. **排序**：对规范行排序 ⇒ **输出顺序怎么抖都不影响哈希**。
+       顺序无关性是审稿人点名的第二条：`-q` 的节顺序、进程顺序都可能变。
+
+    返回 (规范行列表, 统计)。统计要落盘：万一哪天驱动把所有标签都改了名，
+    `kept` 会塌下来，一眼就能看见，而不是拿着一个"变了但不知道为什么"的哈希。
+    """
+    meta = {"kept": 0, "dropped_volatile": 0, "dropped_dataline": 0,
+            "sections": 0, "sorted": True, "hierarchical": True}
+    out: list[str] = []
+    _walk_q(_q_nodes(text), [], out, meta)
+    return sorted(out), meta
+
+
+def strip_volatile_q_lines(text: str) -> str:
+    """`normalize_q` 的文本形式（排序后的规范行，一行一条）。"""
+    lines, _meta = normalize_q(text)
+    return "\n".join(lines)
+
+
+def q_hash(text: str) -> str:
+    """`-q` 全文的归一化哈希：带层级路径 + 剔除遥测 + **排序**。"""
+    lines, _meta = normalize_q(text)
+    return _sha(lines)
 
 
 def _sha(obj: Any) -> str:
@@ -198,11 +271,15 @@ def env_hash(invariants: dict) -> str:
 
 
 def state_hash(state: dict) -> str:
+    """遥测快照的哈希。
+
+    ⚠️ **它只能回答"两次采集是不是处于同一状态"，不能当作可复现性证明。**
+    快照本身不稳定：`power.draw` 下一秒就是另一个值，温度随负载单调爬，
+    所以两个相同的 `state_hash` 是好运，不同的 `state_hash` 也不说明谁错了。
+    可复现性的判据是 `env_hash`（不变量）；`state_hash` 只用来**解释差异**
+    （"这两份 CSV 一个在冷卡上空闲采的、一个在满载后采的"）。
+    """
     return _sha(state)
-
-
-def q_hash(q_text: str) -> str:
-    return _sha(strip_volatile_q_lines(q_text))
 
 
 # ---------------------------------------------------------------------------
@@ -449,17 +526,34 @@ def collect(runner: Runner | None = None) -> dict:
     doc["invariants"] = invariants
     doc["env_hash"] = env_hash(invariants)
     doc["state_hash"] = state_hash(state_q)
-    doc["q_hash"] = q_hash(q_text) if q_text else None
+    doc["state_captured_utc"] = _utc_now()
+    q_lines, q_meta = (normalize_q(q_text) if q_text else ([], {}))
+    doc["q_hash"] = _sha(q_lines) if q_text else None
+    doc["q_hash_meta"] = {
+        **q_meta,
+        "driver_version": inv_q.get("driver_version"),
+        "note": ("`kept` 塌下来就说明驱动改了标签名（哈希变了但语义没变）——"
+                 "有它才能分辨「环境真变了」和「厂商改了字段名」"),
+    }
     doc["hash_scheme"] = {
         "env_hash": ("不变量投影的 sha256：query 的非遥测字段 + -q 的板级标识 + "
-                     "CPU/NUMA 拓扑 + 软件栈。**两张同型号卡是否同一台机器，看它。**"),
-        "q_hash": ("`nvidia-smi -q` 全文剔除遥测行后的 sha256 —— 覆盖「全字段」的兜底，"
-                   "NVIDIA 新加的字段会自动进来"),
-        "state_hash": "遥测部分的 sha256：判断两次采集是否处于同一状态（冷卡/空闲/满载）",
+                     "CPU/NUMA 拓扑 + 软件栈。**两张同型号卡是否同一台机器，看它。**"
+                     "它才是**可复现性的判据**。"),
+        "q_hash": ("`nvidia-smi -q` 全文的归一化哈希：**带层级路径**（实测 153 个叶子"
+                   "标签里 28 个重名，`current` 一个就重 7 次）+ 剔除遥测 + **排序**。"
+                   "排序是为了对输出顺序抖动免疫；纯数据行（进程列表）整块丢弃，"
+                   "因为它们按 PID 排、每次都不一样。`q_hash_meta` 记着 kept/dropped，"
+                   "用来分辨「环境真变了」与「厂商改了标签名」。"),
+        "state_hash": ("遥测部分的 sha256。⚠️ **只用于比较两次采集的状态，"
+                       "不是可复现性证明**：快照本身不稳定（power.draw 下一秒就变、"
+                       "温度随负载爬）。相同的 state_hash 是好运，不同的也不说明谁错——"
+                       "它的用途是**解释**差异，例如「一个冷卡空闲采的、一个满载后采的」。"),
     }
+    doc["state_disclaimer"] = (
+        "state_hash 是**状态快照**，不是复现证明：同值不代表可复现，异值也不代表出错。"
+        "复现性判据是 env_hash。")
     doc["raw"] = {"nvidia_smi_q": q_text,
-                  "nvidia_smi_q_volatile_stripped": (strip_volatile_q_lines(q_text)
-                                                     if q_text else ""),
+                  "nvidia_smi_q_normalized": "\n".join(q_lines),
                   "query_invariants": inv_q, "query_state": state_q}
     doc["collected_utc"] = _utc_now()
     return doc
@@ -535,6 +629,43 @@ def diff(a: dict, b: dict) -> list[str]:
     return out
 
 
+def q_stability(runner: Runner | None = None, runs: int = 2,
+                gap_s: float = 1.0) -> dict:
+    """诊断：连续打 N 次 `-q`，**逐行**找出归一化后仍然会变的那几行。
+
+    为什么要有这个：把"q_hash 稳不稳"变成一个**可自测**的性质，而不是靠眼力。
+    （第一版实现自认为稳，实际连续两次跑出不同的 q_hash —— 就是靠这个查出来的。）
+    返回差值明细；`stable=False` 时 CLI 会非零退出。
+    """
+    import time as _time
+    run: Runner = runner or _default_runner
+    norm: list[list[str]] = []
+    metas: list[dict] = []
+    for i in range(max(2, runs)):
+        rc, text, err = run(["nvidia-smi", "-q"])
+        if rc != 0 or not text:
+            return {"stable": None, "error": f"nvidia-smi -q 不可用（rc={rc}：{err[:80]}）"}
+        lines, meta = normalize_q(text)
+        norm.append(lines)
+        metas.append(meta)
+        if i + 1 < runs:
+            _time.sleep(gap_s)
+    a, b = norm[0], norm[-1]
+    if a == b:
+        return {"stable": True, "runs": runs, "lines": len(a),
+                "meta": metas[-1],
+                "note": "归一化后的规范行逐行一致 ⇒ q_hash 与输出顺序/时间无关"}
+    ca, cb = Counter(a), Counter(b)
+    return {"stable": False, "runs": runs,
+            "only_in_first": sorted((ca - cb).elements())[:40],
+            "only_in_second": sorted((cb - ca).elements())[:40],
+            "n_only_first": sum((ca - cb).values()),
+            "n_only_second": sum((cb - ca).values()),
+            "meta": metas[-1],
+            "note": ("这些行仍然会变 ⇒ 它们必须在 Q_VOLATILE_LABELS 里被剔掉，"
+                     "或者归一化得还不够狠")}
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -542,6 +673,10 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             pass
     args = list(sys.argv[1:] if argv is None else argv)
+    if "--q-stability" in args:
+        res = q_stability(runs=3)
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return 0 if res.get("stable") else 3
     if args and args[0] == "--diff":
         if len(args) < 3:
             print("用法：python -m casb.measurement.env --diff a.json b.json")

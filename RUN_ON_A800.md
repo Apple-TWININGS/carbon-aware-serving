@@ -86,12 +86,17 @@ CPU 型号与微码、NUMA 切分、driver/CUDA/torch 版本。
 
 | 哈希 | 覆盖什么 | 什么时候看它 |
 |---|---|---|
-| `env_hash` | 上面那张**不变量**清单 | 判断"是不是同一台机器/同一套配置" |
-| `q_hash` | `nvidia-smi -q` 全文**剔除遥测行**后的哈希 | "全字段"兜底；NVIDIA 新加字段会自动进来 |
+| `env_hash` | 上面那张**不变量**清单 | 判断"是不是同一台机器/同一套配置"。**可复现性看它** |
+| `q_hash` | `nvidia-smi -q` 全文归一化后：**带层级路径**（实测 153 个叶子标签里 28 个重名，`current` 一个重 7 次）+ **排序**（对输出顺序抖动免疫）+ 进程行整块丢弃（按 PID 排，每次都不一样） | "全字段"兜底；NVIDIA 新加字段会自动进来 |
 | `state_hash` | 遥测（power.draw、温度、当前时钟…） | 判断两次采集**状态**是否一致（冷卡/空闲/满载） |
+
+⚠️ **`state_hash` 不是可复现性证明**：它抓的是不稳定信号的快照（`power.draw` 下一秒就变）。
+相同的值是好运，不同的也不说明谁错——它只用来**解释**差异（"这份是冷卡空闲采的"）。
+判可复现性一律看 `env_hash`。
 
 ```bash
 python -m casb.measurement.env --diff a/ENV.json b/ENV.json   # 逐字段列出差异
+python -m casb.measurement.env --q-stability                  # 自测 q_hash 稳不稳（不稳则非零退出）
 ```
 
 ⚠️ **不要把 `nvidia-smi -q` 直接哈希**：里面混着活遥测（Power Draw、温度、当前时钟），

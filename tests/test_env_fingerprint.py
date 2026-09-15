@@ -92,6 +92,15 @@ GPU 00000000:52:00.0
         Memory                            : 405 MHz
     Utilization
         Gpu                               : 0 %
+    PCI
+        Tx Throughput                     : 400 KB/s
+        Rx Throughput                     : 500 KB/s
+        Max Payload Size                  : 256 B
+    Processes
+        Process ID                        : 12345
+            Type                          : C
+            Process Name                  : python
+            Used GPU Memory               : 18000 MiB
     Fan Speed                             : N/A
     Performance State                     : P0
 """
@@ -143,15 +152,21 @@ NUMA node1 CPU(s):   28-55,84-111
 
 
 class FakeSmi:
-    """假 runner：按命令行内容返回罐装输出；可逐字段覆盖以测灵敏度。"""
+    """假 runner：按命令行内容返回罐装输出；可逐字段覆盖以测灵敏度。
+
+    `q_variants` 给多次 `-q` 调用喂**不同的**输出（用来测 q_stability 诊断本身：
+    必须能分辨"只变了遥测"与"变了不变量"）。
+    """
 
     def __init__(self, fields: dict[str, str] | None = None,
                  q_text: str | None = None, l2: int | None = None,
-                 version_rc: int = 0):
+                 version_rc: int = 0, q_variants: list[str] | None = None):
         self.fields = dict(FIELDS if fields is None else fields)
         self.q_text = Q_TEXT if q_text is None else q_text
         self.l2 = 1 << 25 if l2 is None else l2          # 32 MiB
         self.version_rc = version_rc
+        self.q_variants = q_variants
+        self._q_call = 0
 
     def __call__(self, cmd, **kw):
         if not isinstance(cmd, (list, tuple)):
@@ -161,6 +176,10 @@ class FakeSmi:
             if "--version" in cmd:
                 return self.version_rc, "nvidia-smi 580.82.07\n", ""
             if "-q" in cmd:
+                if self.q_variants:
+                    out = self.q_variants[self._q_call % len(self.q_variants)]
+                    self._q_call += 1
+                    return 0, out, ""
                 return 0, self.q_text, ""
             for a in cmd:
                 if str(a).startswith("--query-gpu="):
@@ -363,13 +382,155 @@ def test_q_hash_moves_on_identity_change() -> None:
 
 
 def test_strip_keeps_invariants_and_drops_telemetry() -> None:
-    s = ENV.strip_volatile_q_lines(Q_TEXT)
-    for keep in ("VBIOS Version", "Board Part Number", "Serial Number",
-                 "GPU PDI", "ECC Object", "Inforom Version"):
+    lines, meta = ENV.normalize_q(Q_TEXT)
+    s = "\n".join(lines)
+    # 规范行是**小写 + 带层级路径**的（`gpu 00000000/vbios version = …`）
+    for keep in ("vbios version", "board part number", "serial number",
+                 "gpu pdi", "ecc object", "inforom version",
+                 "ecc mode/current", "mig mode/current"):
         assert keep in s, f"不变量 {keep} 被误删了"
-    for drop in ("Power Draw", "GPU Current Temp", "Fan Speed",
-                 "Performance State", "Timestamp"):
+    for drop in ("power draw", "gpu current temp", "fan speed",
+                 "performance state", "timestamp"):
         assert drop not in s, f"遥测 {drop} 没被剔除，q_hash 会每次都变"
+    assert lines == sorted(lines), "规范行必须**排序**（对输出顺序抖动免疫）"
+    assert meta["sorted"] is True and meta["hierarchical"] is True
+    assert meta["kept"] > 0 and meta["dropped_volatile"] > 0
+
+
+def _reorder_gpu_sections(text: str) -> str:
+    """把 GPU 底下 4 空格缩进的**节整体重排**（模拟 `-q` 输出顺序抖动）。"""
+    head, sections, cur = [], [], None
+    for ln in text.splitlines():
+        if ln.startswith("    ") and not ln.startswith("        ") and ln.strip():
+            if cur is not None:
+                sections.append(cur)
+            cur = [ln]
+        elif cur is not None:
+            cur.append(ln)
+        else:
+            head.append(ln)
+    if cur:
+        sections.append(cur)
+    sections = sections[1:] + sections[:1]      # 首节挪到末尾
+    return "\n".join(head + [x for sec in sections for x in sec])
+
+
+def test_q_hash_is_invariant_to_output_order() -> None:
+    """⭐ 审稿人点名的第一条：`-q` 的**节顺序**可能抖，哈希不能跟着抖。"""
+    shuffled = _reorder_gpu_sections(Q_TEXT)
+    assert shuffled != Q_TEXT, "测试自身失效：没真的重排"
+    assert ENV.q_hash(shuffled) == ENV.q_hash(Q_TEXT), (
+        "节顺序一变 q_hash 就变 —— 那这个哈希对顺序抖动毫无免疫力，等于不可用")
+
+
+def test_q_hash_ignores_the_processes_block() -> None:
+    """⭐ 实测发现的更严重那条：进程行按 **PID** 排，留着必然每次都变。
+
+    空闲机器上进程块是空的（三轮探针全都是 0 行）——**恰恰在有进程运行时才炸**。
+    """
+    proc = ("    Processes\n"
+            "        GPU instance ID                  : N/A\n"
+            "        Compute instance ID              : N/A\n"
+            "        Process ID                       : 12345\n"
+            "            Type                          : C\n"
+            "            Process Name                  : python\n"
+            "            Used GPU Memory               : 18000 MiB\n")
+    a = Q_TEXT + proc
+    b = Q_TEXT + proc.replace("12345", "99999").replace("18000", "1234")
+    assert ENV.q_hash(a) == ENV.q_hash(b), \
+        "进程块进了 q_hash —— 只要机器上有进程在跑，这个哈希就每次都变"
+    # 没有 `Processes` 节头的写法（有的驱动直接列数据行）也必须被丢
+    bare = Q_TEXT + "        12345      python            18000MiB\n"
+    bare2 = Q_TEXT + "        99999      python             1234MiB\n"
+    assert ENV.q_hash(bare) == ENV.q_hash(bare2), \
+        "无冒号的数据行没被丢掉"
+
+
+def test_q_hash_distinguishes_a_duplicated_label() -> None:
+    """实测：153 个叶子标签里 **28 个重名**，`current` 一个就重 7 次。
+
+    不带层级路径的话，`MIG Mode/Current` 与 `ECC Mode/Current` 会撞成同一行。
+    """
+    lines, _m = ENV.normalize_q(Q_TEXT)
+    s = "\n".join(lines)
+    assert "mig mode/current" in s and "ecc mode/current" in s, \
+        "规范行没带层级路径 ⇒ 重名标签分不开"
+    a = Q_TEXT
+    b = Q_TEXT.replace("    MIG Mode\n        Current                           : Disabled",
+                       "    MIG Mode\n        Current                           : Enabled")
+    assert b != a, "测试自身失效：没改成 MIG 的那一行"
+    assert ENV.q_hash(a) != ENV.q_hash(b), \
+        "只改了 MIG 的 Current，q_hash 却没变 ⇒ 重名标签把变化吃掉了"
+
+
+def test_q_hash_meta_is_recorded_and_explains_a_shrinking_projection() -> None:
+    doc = _doc()
+    m = doc["q_hash_meta"]
+    assert m["kept"] > 0 and m["dropped_volatile"] > 0
+    assert m["sorted"] is True and m["hierarchical"] is True
+    assert m["driver_version"] == "580.82.07", "要记驱动版本，好解释哈希为何变"
+    assert "塌下来" in m["note"]
+
+
+def test_q_hash_ignores_pcie_throughput_counters() -> None:
+    """⭐ 真机上抓到的泄漏：`pci/tx throughput` 是活遥测。
+
+    第一版归一化"自认为剔干净了"，结果连续两次跑出**不同的 q_hash**；
+    逐行查出差的就是 `tx throughput = 400 KB/s` vs `600 KB/s`。
+    这条测试把它钉住（`--q-stability` 是查它的工具，见下）。
+    """
+    a = Q_TEXT
+    b = Q_TEXT.replace("Tx Throughput                     : 400 KB/s",
+                       "Tx Throughput                     : 600 KB/s")
+    assert b != a
+    assert ENV.q_hash(a) == ENV.q_hash(b), \
+        "PCIe 吞吐计数器进了 q_hash —— 它在空闲卡上都会自己变"
+
+
+def test_q_stability_diagnostic_passes_on_pure_telemetry_churn() -> None:
+    """诊断在"只变了遥测"时必须判稳（否则它会天天误报）。"""
+    a = Q_TEXT
+    b = (Q_TEXT.replace("48.44 W", "287.11 W")
+              .replace("GPU Current Temp                  : 41 C",
+                       "GPU Current Temp                  : 73 C")
+              .replace("Tx Throughput                     : 400 KB/s",
+                       "Tx Throughput                     : 600 KB/s")
+              .replace("Process ID                        : 12345",
+                       "Process ID                        : 99999")
+              .replace("Timestamp                                 : Tue Sep 15 16:33:32 2026",
+                       "Timestamp                                 : Tue Sep 15 19:07:01 2026"))
+    res = ENV.q_stability(FakeSmi(q_variants=[a, b, a]), runs=3, gap_s=0.0)
+    assert res["stable"] is True, f"诊断误报不稳：{res}"
+
+
+def test_q_stability_diagnostic_detects_an_invariant_leak() -> None:
+    """**反向对照**：若归一化漏掉了某个会变的字段，诊断必须抓住它。
+
+    否则「诊断说稳」可能只是因为它什么都没查。
+    """
+    a = Q_TEXT
+    b = Q_TEXT.replace("VBIOS Version                         : 92.00.A4.00.0D",
+                       "VBIOS Version                         : 92.00.A4.00.0E")
+    res = ENV.q_stability(FakeSmi(q_variants=[a, b]), runs=2, gap_s=0.0)
+    assert res["stable"] is False, f"漏了会变的字段却没报：{res}"
+    assert any("vbios" in ln.lower() for ln in res["only_in_first"]
+               + res["only_in_second"]), f"没指出是哪一行：{res}"
+
+
+def test_state_hash_carries_an_explicit_disclaimer() -> None:
+    """⭐ 审稿人点名的第二条：`state_hash` **不能当可复现性证明**。
+
+    快照本身不稳定（power.draw 下一秒就变）。这条说明必须同时出现在
+    产物字段、hash_scheme 与函数 docstring 里——否则谁拿去当证明，我拦不住。
+    """
+    doc = _doc()
+    joined = (doc["hash_scheme"]["state_hash"] + " " + doc["state_disclaimer"]
+              + " " + (ENV.state_hash.__doc__ or ""))
+    assert "不是可复现性证明" in joined, "缺了「不能当复现证明」的说明"
+    assert "env_hash" in joined, "必须指明可复现性的判据是 env_hash"
+    assert doc.get("state_captured_utc"), "状态快照必须带采集时刻"
+    assert "可复现性的判据" in doc["hash_scheme"]["env_hash"], \
+        "env_hash 的文案必须自称「可复现性的判据」，把话说死"
 
 
 def test_q_hash_is_none_without_gpu() -> None:
