@@ -607,6 +607,9 @@ def run_heavy(args, worker: PersistentWorker, sampler: Sampler,
         calls += 1
     t1 = time.time()
     led = load_ledger(sampler.samples, t0, t1, p_idle_W, tokens)
+    temps = _temps(sampler.samples, t0, t1)
+    if temps:
+        led["temp_C_median"] = statistics.median(temps)
     row = {"kind": "heavy", "calls": calls, "tokens_served": tokens, **led}
     print(f"       {led.get('tok_per_s', float('nan')):>8.1f} tok/s  "
           f"P_active {led.get('p_active_W', float('nan')):>7.2f} W  "
@@ -649,6 +652,25 @@ def run_thermal(args, worker: PersistentWorker, sampler: Sampler,
         row["arm"] = tag
         return row
 
+    def _trace(bursts: list[dict], t0: float, t1: float, row: dict) -> None:
+        """把轨迹落盘，否则事后无法区分「慢尾巴」与「热电平」。
+
+        ⚠️ 第一版 thermal 只存了汇总账目，于是「热臂偏移大」既可能是
+        (a) 重负载后 20 s 冷却不够、功率还在衰减（慢尾巴），也可能是
+        (b) 卡整体变热、准空闲电平被抬高（热电平）。两者对论文的含义不同
+        （前者是"等久一点"，后者是"P_idle 必须同状态测"），而汇总账目**分不开**。
+        所以这里补齐：叠加历元曲线 + 间隙散点 + 逐样本轨迹。
+        """
+        row["superposed"] = superposed(sampler.samples, bursts, t1,
+                                       args.superposed_bin_s,
+                                       args.superposed_max_s,
+                                       args.superposed_cond_req or None)
+        sc = gap_scatter(sampler.samples, bursts, t1, p_idle_ref_W)
+        row["gap_scatter"] = sc
+        row["tau_descriptor"] = tau_descriptor(sc)
+        row["trace"] = [[round(t - t0, 2), round(w, 2)]
+                        for (t, w, *_rest) in sampler.samples if t0 <= t <= t1]
+
     cold = _arm("cold")
     print(f"      冷臂结束后的静置读数 {cold['post_idle_W']:.2f} W"
           f"（温度 {cold.get('temp_C_median', float('nan')):.1f} C）", flush=True)
@@ -667,11 +689,12 @@ def run_thermal(args, worker: PersistentWorker, sampler: Sampler,
     time.sleep(args.floor_decay_s)
     after = idle_window(sampler, args.idle_seconds)
 
-    # 每个臂用两种 P_idle 各算一次模型账目
+    # 每个臂用三种 P_idle 各算一次模型账目
     arms = {}
     for row in (cold, hot):
         bursts = row.pop("_bursts")
         t0, t1 = row.pop("_t0"), row.pop("_t1")
+        _trace(bursts, t0, t1, row)
         variants = {}
         for tag, pidle in (("session_start", p_idle_ref_W),
                            ("early", p_idle_early_W),

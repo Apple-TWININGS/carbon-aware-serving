@@ -973,6 +973,14 @@ def print_quantity_table(qs: list[dict], title: str, group: str) -> None:
 
 
 def main() -> int:
+    # Windows 控制台默认 GBK，而本脚本的汇总里有 `⚠`（U+26A0）之类不在 GBK 的字符，
+    # 直接写 stdout 会抛 UnicodeEncodeError——**算完了却打不出来**。
+    # （同类问题此前在 remote/probe_gap_power.py 与 scripts/remote_run.py 各犯过一次。）
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(
         description="E4 分析：置信区间 + 会话内/会话间方差分解 + §4.5 表格")
     ap.add_argument("--artifact", default=str(P_REPEAT))

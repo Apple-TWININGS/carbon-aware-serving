@@ -1,0 +1,391 @@
+{
+  "mode": "thermal",
+  "purpose": "同一个 λ=4 点，冷卡 vs 热卡（热卡复刻 E1 的协议：紧接重负载 + 20 s 冷却），判定 E1 的低 λ 残差是不是「用会话开头的 P_idle 去结热状态下的账」造成的",
+  "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+  "backend": "transformers",
+  "gpu": [
+    {
+      "index": 0,
+      "name": "NVIDIA A800 80GB PCIe",
+      "mem_total_MiB": 81920.0
+    }
+  ],
+  "sampling_interval_s": 0.1,
+  "loaded_sample_thr_W": 100.0,
+  "margin_s": 0.5,
+  "p_floor_W": 46.12,
+  "p_floor_after_W": 68.33,
+  "p_idle_ref_W": 67.83,
+  "p_idle_early_W": 66.94,
+  "floor_after_probe": {
+    "n": 157,
+    "median_W": 68.33,
+    "mean_W": 68.39713375796178,
+    "min_W": 68.02,
+    "max_W": 69.31,
+    "seconds": 20.0
+  },
+  "arm_lambda": 4.0,
+  "heavy_seconds": 180.0,
+  "hot_cooldown_s": 20.0,
+  "post_idle_seconds": 20.0,
+  "settle_between_s": 45.0,
+  "arms": {
+    "cold": {
+      "kind": "gap_point",
+      "lam_target": 4.0,
+      "lam_real": 2.8618913228214993,
+      "arrival_model": "poisson_request_granular",
+      "tokens_per_req": 128,
+      "tokens_served": 512,
+      "bursts": 4,
+      "batch_mean": 1.0,
+      "gap_mean_s": 26.464609066645306,
+      "gap_min_s": 4.205295085906982,
+      "gap_max_s": 42.64998650550842,
+      "p_idle_W": 67.83,
+      "seed": 20260105,
+      "started_utc": "2026-09-15T07:15:45.746907+00:00",
+      "n_samples": 1494,
+      "valid": true,
+      "elapsed_s": 178.90267038345337,
+      "loaded_frac": 0.060240963855421686,
+      "p_active_W": 181.186,
+      "active_s": 11.563393592834473,
+      "sub_s": 167.3392767906189,
+      "tok_per_s": 2.8618913228214993,
+      "tok_per_s_active": 44.27765913955162,
+      "e_total_J": 13533.85272506001,
+      "e_loaded_J": 2042.6718281006806,
+      "e_sub_J": 11491.180896959317,
+      "E_per_tok_measured": 26.43330610363283,
+      "delta_e_J_per_tok": 2.5601172736510636,
+      "idle_J_per_tok": 23.701109633026643,
+      "E_per_tok_model": 26.261226906677706,
+      "model_err": 0.006552595488650503,
+      "p_sub_mean_W": 68.66995673309565,
+      "p_sub_excess_W": 0.8399567330956472,
+      "excess_J": 140.5577522516378,
+      "excess_J_per_tok": 0.27452685986648007,
+      "e_model_J": 13445.748176218985,
+      "sub_level_hist": [
+        {
+          "lo_W": 67.83,
+          "hi_W": 68.83,
+          "frac": 0.6424501424501383
+        },
+        {
+          "lo_W": 68.83,
+          "hi_W": 69.83,
+          "frac": 0.35042735042735085
+        },
+        {
+          "lo_W": 69.83,
+          "hi_W": 70.83,
+          "frac": 0.0049857549857549865
+        },
+        {
+          "lo_W": 70.83,
+          "hi_W": 72.83,
+          "frac": 0.0
+        },
+        {
+          "lo_W": 72.83,
+          "hi_W": 75.83,
+          "frac": 0.0
+        },
+        {
+          "lo_W": 75.83,
+          "hi_W": 79.83,
+          "frac": 0.0
+        },
+        {
+          "lo_W": 79.83,
+          "hi_W": 87.83,
+          "frac": 0.0007122507122507123
+        },
+        {
+          "lo_W": 87.83,
+          "hi_W": 97.83,
+          "frac": 0.0007122507122507123
+        },
+        {
+          "lo_W": 97.83,
+          "hi_W": 100.0,
+          "frac": 0.0
+        }
+      ],
+      "p_sub_median_W": 68.62,
+      "p_sub_p90_W": 69.2,
+      "p_idle_level_sensitivity": {
+        "d0_W": {
+          "excess_over_p_idle_J": -0.0012206530570990132,
+          "t_below_s": 0.12206530570983887
+        },
+        "d1_W": {
+          "excess_over_p_idle_J": 66.4281872177126,
+          "t_below_s": 109.32666110992432
+        },
+        "d2_W": {
+          "excess_over_p_idle_J": 136.75001797556908,
+          "t_below_s": 166.61416268348694
+        },
+        "d5_W": {
+          "excess_over_p_idle_J": 137.8268067073825,
+          "t_below_s": 167.09995937347412
+        }
+      },
+      "temp_C_median": 38.0,
+      "post_idle_W": 68.82,
+      "post_idle_n": 158,
+      "arm": "cold",
+      "model_variants": {
+        "session_start": {
+          "p_idle_W": 67.83,
+          "E_per_tok_model": 26.261226906677706,
+          "model_err": 0.006552595488650503,
+          "excess_J_per_tok": 0.27452685986648007,
+          "p_sub_excess_W": 0.8399567330956472,
+          "E_per_tok_measured": 26.43330610363283,
+          "idle_J_per_tok": 23.701109633026643,
+          "delta_e_J_per_tok": 2.5601172736510636
+        },
+        "early": {
+          "p_idle_W": 66.94,
+          "E_per_tok_model": 25.970344179444012,
+          "model_err": 0.017826560980091388,
+          "excess_J_per_tok": 0.5654095871001736,
+          "p_sub_excess_W": 1.7299567330956478,
+          "E_per_tok_measured": 26.43330610363283,
+          "idle_J_per_tok": 23.390126475524156,
+          "delta_e_J_per_tok": 2.580217703919858
+        },
+        "same_state": {
+          "p_idle_W": 68.82,
+          "E_per_tok_model": 26.584793086409565,
+          "model_err": -0.005698256980385397,
+          "excess_J_per_tok": -0.04903931986537913,
+          "p_sub_excess_W": -0.15004326690434766,
+          "E_per_tok_measured": 26.43330610363283,
+          "idle_J_per_tok": 24.047034718338395,
+          "delta_e_J_per_tok": 2.5377583680711693
+        }
+      },
+      "n_bursts": 4
+    },
+    "hot": {
+      "kind": "gap_point",
+      "lam_target": 4.0,
+      "lam_real": 2.8615782765200164,
+      "arrival_model": "poisson_request_granular",
+      "tokens_per_req": 128,
+      "tokens_served": 512,
+      "bursts": 4,
+      "batch_mean": 1.0,
+      "gap_mean_s": 26.598785400390625,
+      "gap_min_s": 4.204993963241577,
+      "gap_max_s": 43.00120687484741,
+      "p_idle_W": 67.83,
+      "seed": 20260105,
+      "started_utc": "2026-09-15T07:23:15.539253+00:00",
+      "n_samples": 1486,
+      "valid": true,
+      "elapsed_s": 178.92224168777466,
+      "loaded_frac": 0.06056527590847914,
+      "p_active_W": 188.90844444444443,
+      "active_s": 11.434142112731934,
+      "sub_s": 167.48809957504272,
+      "tok_per_s": 2.8615782765200164,
+      "tok_per_s_active": 44.778173557060065,
+      "e_total_J": 14813.10563564657,
+      "e_loaded_J": 2116.0393999946114,
+      "e_sub_J": 12697.066235651968,
+      "E_per_tok_measured": 28.931846944622208,
+      "delta_e_J_per_tok": 2.703961212043547,
+      "idle_J_per_tok": 23.703702448597177,
+      "E_per_tok_model": 26.407663660640722,
+      "model_err": 0.0955852557204313,
+      "p_sub_mean_W": 75.80876652053163,
+      "p_sub_excess_W": 7.978766520531636,
+      "excess_J": 1336.3484414768209,
+      "excess_J_per_tok": 2.610055549759416,
+      "e_model_J": 13520.72379424805,
+      "sub_level_hist": [
+        {
+          "lo_W": 67.83,
+          "hi_W": 68.83,
+          "frac": 0.0
+        },
+        {
+          "lo_W": 68.83,
+          "hi_W": 69.83,
+          "frac": 0.0
+        },
+        {
+          "lo_W": 69.83,
+          "hi_W": 70.83,
+          "frac": 0.0
+        },
+        {
+          "lo_W": 70.83,
+          "hi_W": 72.83,
+          "frac": 0.3717765042979936
+        },
+        {
+          "lo_W": 72.83,
+          "hi_W": 75.83,
+          "frac": 0.29942693409742066
+        },
+        {
+          "lo_W": 75.83,
+          "hi_W": 79.83,
+          "frac": 0.14040114613180493
+        },
+        {
+          "lo_W": 79.83,
+          "hi_W": 87.83,
+          "frac": 0.1712034383954152
+        },
+        {
+          "lo_W": 87.83,
+          "hi_W": 97.83,
+          "frac": 0.017191977077363897
+        },
+        {
+          "lo_W": 97.83,
+          "hi_W": 100.0,
+          "frac": 0.0
+        }
+      ],
+      "p_sub_median_W": 74.235,
+      "p_sub_p90_W": 84.18,
+      "p_idle_level_sensitivity": {
+        "d0_W": {
+          "excess_over_p_idle_J": 0.0,
+          "t_below_s": 0.0
+        },
+        "d1_W": {
+          "excess_over_p_idle_J": 0.0,
+          "t_below_s": 0.0
+        },
+        "d2_W": {
+          "excess_over_p_idle_J": 0.0,
+          "t_below_s": 0.0
+        },
+        "d5_W": {
+          "excess_over_p_idle_J": 270.80570919513735,
+          "t_below_s": 63.94755220413208
+        }
+      },
+      "temp_C_median": 45.0,
+      "post_idle_W": 70.88,
+      "post_idle_n": 158,
+      "arm": "hot",
+      "model_variants": {
+        "session_start": {
+          "p_idle_W": 67.83,
+          "E_per_tok_model": 26.407663660640722,
+          "model_err": 0.0955852557204313,
+          "excess_J_per_tok": 2.610055549759416,
+          "p_sub_excess_W": 7.978766520531636,
+          "E_per_tok_measured": 28.931846944622208,
+          "idle_J_per_tok": 23.703702448597177,
+          "delta_e_J_per_tok": 2.703961212043547
+        },
+        "early": {
+          "p_idle_W": 66.94,
+          "E_per_tok_model": 26.116522237551294,
+          "model_err": 0.10779860662393004,
+          "excess_J_per_tok": 2.901196972848844,
+          "p_sub_excess_W": 8.868766520531636,
+          "E_per_tok_measured": 28.931846944622208,
+          "idle_J_per_tok": 23.39268527066335,
+          "delta_e_J_per_tok": 2.7238369668879443
+        },
+        "same_state": {
+          "p_idle_W": 70.88,
+          "E_per_tok_model": 27.405395503812365,
+          "model_err": 0.05569893857570851,
+          "excess_J_per_tok": 1.6123237065877731,
+          "p_sub_excess_W": 4.928766520531639,
+          "E_per_tok_measured": 28.931846944622208,
+          "idle_J_per_tok": 24.769547833651302,
+          "delta_e_J_per_tok": 2.635847670161062
+        }
+      },
+      "n_bursts": 4
+    }
+  },
+  "heavy": {
+    "kind": "heavy",
+    "calls": 37,
+    "tokens_served": 1212416,
+    "n_samples": 1498,
+    "valid": true,
+    "elapsed_s": 183.6464648246765,
+    "loaded_frac": 1.0,
+    "p_active_W": 297.26613484646197,
+    "active_s": 183.6464648246765,
+    "sub_s": 0.0,
+    "tok_per_s": 6601.902199192718,
+    "tok_per_s_active": 6601.902199192718,
+    "e_total_J": 54593.98632093186,
+    "e_loaded_J": 54593.98632093186,
+    "e_sub_J": 0.0,
+    "E_per_tok_measured": 0.04502908764065457,
+    "delta_e_J_per_tok": 0.03475303449277353,
+    "idle_J_per_tok": 0.010274311547404363,
+    "E_per_tok_model": 0.0450273460401779,
+    "model_err": 3.8678728147223396e-05,
+    "p_sub_mean_W": NaN,
+    "p_sub_excess_W": null,
+    "excess_J": 0.0,
+    "excess_J_per_tok": 0.0,
+    "e_model_J": 54591.87477664832,
+    "p_idle_level_sensitivity": {
+      "d0_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      },
+      "d1_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      },
+      "d2_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      },
+      "d5_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      }
+    }
+  },
+  "started_utc": "2026-09-15T07:28:26.581887+00:00",
+  "note": "每个臂都用三种 P_idle 各算一次模型；判据是「热臂+会话开头 P_idle」复现 E1 的残差、而「热臂+同状态 P_idle」把它消掉",
+  "floor_probe": {
+    "n": 157,
+    "median_W": 46.12,
+    "mean_W": 46.126624203821656,
+    "min_W": 46.01,
+    "max_W": 46.53,
+    "seconds": 20.0
+  },
+  "serving_idle_probe": {
+    "n": 162,
+    "median_W": 67.83,
+    "mean_W": 67.91358024691358,
+    "min_W": 67.53,
+    "max_W": 68.93,
+    "seconds": 20.0
+  },
+  "serving_idle_early_probe": {
+    "n": 162,
+    "median_W": 66.94,
+    "mean_W": 66.98697530864197,
+    "min_W": 66.45,
+    "max_W": 68.42,
+    "seconds": 20.0
+  },
+  "serving_settle_s": 60.0
+}

@@ -1,6 +1,6 @@
 {
  "schema": "uncertainty/v1",
- "generated_utc": "2026-09-15T04:09:04Z",
+ "generated_utc": "2026-09-15T07:31:38Z",
  "script": "eval/uncertainty.py",
  "artifact": {
   "path": "D:\\my_projects\\carbon-aware-serving\\data\\results\\repeat_a800.json",
