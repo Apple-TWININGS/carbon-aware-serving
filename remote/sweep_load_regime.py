@@ -124,7 +124,7 @@ WORKER_READY = "@@READY@@"
 WORKER_DONE = "@@DONE@@"
 WORKER_SERVED = "@@WORKER@@"
 
-POWER_QUERY = ["nvidia-smi", "--query-gpu=power.draw,memory.used",
+POWER_QUERY = ["nvidia-smi", "--query-gpu=power.draw,memory.used,temperature.gpu",
                "--format=csv,noheader,nounits"]
 
 
@@ -282,12 +282,17 @@ def _worker_main(args) -> int:
 # ===========================================================================
 
 class Sampler:
-    """100 ms `nvidia-smi` 采样（与 measure_consolidation / serve_closed_loop 同款）。"""
+    """100 ms `nvidia-smi` 采样（与 measure_consolidation / serve_closed_loop 同款）。
+
+    同时采**温度**：本实验顺序扫 λ，温度会一路爬升并带动功率漂移——那是一个真实的
+    混淆变量。与其只做随机化，不如把它**测出来**，产物里逐点记录，事后可以直接
+    检查"功率差异里有多少是温度"。
+    """
 
     def __init__(self, interval: float = 0.1, gpu: int = 0):
         self.interval = interval
         self.gpu = gpu
-        self.samples: list[tuple[float, float, float]] = []
+        self.samples: list[tuple[float, float, float, float]] = []
         self._stop = threading.Event()
         self.errors = 0
 
@@ -299,8 +304,11 @@ class Sampler:
             try:
                 line = subprocess.run(query, capture_output=True, text=True,
                                       timeout=5).stdout.strip().splitlines()[0]
-                w, m = [float(x.strip()) for x in line.split(",")]
-                self.samples.append((time.time(), w, m))
+                parts = [x.strip() for x in line.split(",")]
+                w, m = float(parts[0]), float(parts[1])
+                temp = float(parts[2]) if len(parts) > 2 and parts[2] not in ("", "N/A") \
+                    else float("nan")
+                self.samples.append((time.time(), w, m, temp))
             except Exception:
                 # 采样失败不静默：计数，结束时样本不足会**响亮失败**。
                 self.errors += 1
@@ -318,7 +326,14 @@ class Sampler:
 def _pairwise(samples, t0: float, t1: float):
     """裁剪后的样本序列（两端各裁 MARGIN_S，通用协议 1）。"""
     lo, hi = t0 + MARGIN_S, t1 - MARGIN_S
-    return [(t, w) for (t, w, _m) in samples if lo <= t <= hi]
+    return [(t, w) for (t, w, *_rest) in samples if lo <= t <= hi]
+
+
+def _pairwise_temp(samples, t0: float, t1: float):
+    """同一窗口内的温度样本（用于检查热漂移）。"""
+    lo, hi = t0 + MARGIN_S, t1 - MARGIN_S
+    vals = [t for (t, _w, _m, t) in samples if lo <= t <= hi and t == t]
+    return vals
 
 
 def phase_ledger(samples, t0: float, t1: float, p_idle_W: float,
@@ -526,6 +541,13 @@ def run_load_point(args, lam: float, worker: PersistentWorker, sampler: Sampler,
             time.sleep(min(mean_gap / 8.0, 0.05))
     t1 = time.time()
     led = phase_ledger(sampler.samples, t0, t1, p_idle_W, tokens)
+    # 温度：顺序扫 λ 时卡会一路变热，功率随之漂移——把它记下来，
+    # 事后可直接检查"两点之间的功率差里有多少来自温度"。
+    temps = _pairwise_temp(sampler.samples, t0, t1)
+    if temps:
+        led["temp_C_median"] = statistics.median(temps)
+        led["temp_C_min"] = min(temps)
+        led["temp_C_max"] = max(temps)
     lam_real = led.get("tok_per_s", float("nan"))
     idle_term = p_idle_W / lam_real if _isnum(lam_real) and lam_real > 0 \
         else float("nan")
@@ -1026,6 +1048,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--load-seconds", type=float, default=180.0, help="每个负载点时长")
     ap.add_argument("--ceiling-seconds", type=float, default=60.0)
     ap.add_argument("--idle-seconds", type=float, default=10.0, help="每次静置 ≥8 s")
+    ap.add_argument("--lambda-order", choices=["random", "listed"], default="random",
+                    help="λ 的执行顺序。默认 random：顺序扫会让卡温一路爬升，"
+                         "把热漂移混进 λ 的效应里；随机化解耦，且逐点记录温度便于事后核对")
+    ap.add_argument("--point-cooldown-s", type=float, default=20.0,
+                    help="λ 点之间的冷却秒数，压低热漂移（默认 20 s）")
     ap.add_argument("--floor-decay-s", type=float, default=90.0,
                     help="进程退出后先衰变这么久再取地板窗口。卡刚跑完高负载时"
                          "功率要几十秒才回落到真正的地板；默认 90 s。"
@@ -1186,10 +1213,16 @@ def main(argv: list[str] | None = None) -> int:
         worker.gen(args.max_batch)
     print("[常驻 worker] 预热完成", flush=True)
 
-    # ⚠️ 必须先衰变再测服务态空闲。预热本身就是重负载，卡还热着；
-    # 直接开窗会把 71 W 读成"服务态空闲"（真实约 67 W），
-    # 于是 Δe=(P_active−P_idle)/thr 被系统性低估（B=256 约 −1.8%，B=1 约 −3%）。
-    # remote/probe_power_decay.py 实测：重负载后进入 ±1 W 需要约 50 s。
+    # ⚠️ 服务态空闲**不需要**"等它降温"——它由配置决定，不由热历史决定。
+    # 实测两轮（同一台卡、同一脚本）：加不加衰变，读数都是 71.19 / 73.20 W，
+    # 与 `eval/canonical.py` 的 68.98 W、E4 会话标定的 66.65 W 差 4–6 W。
+    # 原因是**分配状态不同**：本脚本的常驻 worker 为 max_batch=256 预留了 KV cache
+    # 并刚跑过满批预热，而 E4 的标定子进程只把权重载在卡上、不预留大 KV。
+    # 因此：
+    #   · 本脚本内部的 Δe 与 E/N 是**自洽**的（P_idle 与负载点同一个 worker、同一配置）；
+    #   · 但**跨脚本**比较服务态空闲时必须说明配置，否则会以为是漂移或 bug。
+    # 衰变仍然保留（对地板那一侧是必须的，见 remote/probe_power_decay.py），
+    # 只是它不是这里读数差异的原因。
     time.sleep(args.floor_decay_s)
     p_idle_meas = _idle_window(sampler, args.idle_seconds)
     p_idle = p_idle_meas["median_W"]
@@ -1207,7 +1240,26 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("上限点的 Δe 测不出来（负载段样本不足？）——"
                          "检查 --ceiling-seconds 与 nvidia-smi 采样")
 
-    for lam in lambdas:
+    # λ 的**执行顺序**：默认按种子随机，而不是升序。
+    #
+    # 动机（外部评审提出，确实成立）：顺序扫 λ 时卡温一路爬升，功率随温度漂移，
+    # 于是"λ 越大功率越高"里混进了热效应。随机化把热漂移从 λ 的效应里解耦；
+    # 同时逐点记录温度（见 run_load_point），事后可以直接看漂移有多大。
+    sweep_lams = list(lambdas)
+    if args.lambda_order == "random":
+        random.Random(args.seed).shuffle(sweep_lams)
+        print(f"\n[顺序] λ 执行顺序已按种子 {args.seed} 随机化："
+              f"{[int(x) for x in sweep_lams]}", flush=True)
+    else:
+        print(f"\n[顺序] λ 按给定顺序执行（--lambda-order listed）："
+              f"{[int(x) for x in sweep_lams]}", flush=True)
+    rows.append({"kind": "lambda_order", "order": sweep_lams,
+                 "mode": args.lambda_order, "seed": args.seed,
+                 "point_cooldown_s": args.point_cooldown_s})
+
+    for i, lam in enumerate(sweep_lams):
+        if i and args.point_cooldown_s > 0:
+            time.sleep(args.point_cooldown_s)      # 点间冷却，压低热漂移
         rows.append(run_load_point(args, lam, worker, sampler, p_idle, delta_e_ref))
 
     # [3] 常驻 worker 退出 → 地板复测（策略折算用的 P_floor 必须来自进程退出后）

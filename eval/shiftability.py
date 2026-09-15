@@ -56,25 +56,25 @@ def main() -> int:
     print(f"可搬移份额 σ 与时间灵活性的实际价值（λ={LAM:.0f} tok/s, B={BATCH}）")
     print("=" * 78)
 
-    configs = []
+    configs = []   # (名称, E/N J/tok, 可搬移 J/tok, 不可搬移 J/tok, 该配置的吞吐 tok/s)
 
     # --- 配置 1：常开、不凑批 ---
     b1 = interp(sweep["points"], 1)
     de1 = (b1["load_W"] - p_idle) / b1["tok_per_s"]
     e_on1 = p_idle / LAM + de1
-    configs.append(("常开 + 不凑批 (B=1)", e_on1, de1, p_idle / LAM))
+    configs.append(("常开 + 不凑批 (B=1)", e_on1, de1, p_idle / LAM, b1["tok_per_s"]))
 
     # --- 配置 2：常开 + 最大批 ---
     de = (p_active - p_idle) / thr
     e_on = p_idle / LAM + de
-    configs.append((f"常开 + B={BATCH}", e_on, de, p_idle / LAM))
+    configs.append((f"常开 + B={BATCH}", e_on, de, p_idle / LAM, thr))
 
     # --- 配置 3：GPU 空闲占空比（P_idle -> P_floor）---
     # 周期内：睡眠 P_floor、突发 P_active；每 token
     sleep_frac = 1.0 - LAM / thr
     e_duty = p_floor * sleep_frac / LAM + p_active / thr
     shift_duty = p_active / thr
-    configs.append(("GPU 空闲占空比", e_duty, shift_duty, e_duty - shift_duty))
+    configs.append(("GPU 空闲占空比", e_duty, shift_duty, e_duty - shift_duty, thr))
 
     # --- 配置 4：完全断电（假设 standby -> 0）---
     #
@@ -90,7 +90,7 @@ def main() -> int:
     #      那对应 L0_fresh 的 165.9 J，而不是 C.WAKE（= L1_inproc，进程内重建上下文）的 107.3 J。
     #      用错层级会再低估 55%。
     e_off = p_active / thr + C.WAKE_TIERS["L0_fresh"]["E_extra_J"] / BATCH
-    configs.append((f"完全断电(standby=0,每B={BATCH}唤醒)", e_off, e_off, 0.0))
+    configs.append((f"完全断电(standby=0,每B={BATCH}唤醒)", e_off, e_off, 0.0, thr))
 
     t_act = 1.0 / thr
     c_s = c_star(vals, 1800.0, t_act, 86400.0)
@@ -102,12 +102,49 @@ def main() -> int:
           f"{'σ':>9}{'实际节省':>11}")
     print("  " + "-" * 72)
     sigma_by_name: dict[str, float] = {}
-    for name, e_total, e_shift, e_imm in configs:
+    for name, e_total, e_shift, e_imm, cfg_thr in configs:
         sigma = e_shift / e_total if e_total > 0 else 0.0
         sigma_by_name[name] = sigma
         realised = (1 - c_s / c_bar) * sigma
         print(f"  {name:<26}{e_total:>12.4f}{e_shift:>14.4f}"
               f"{sigma:>8.2%}{realised:>11.2%}")
+
+    # ------------------------------------------------------------------
+    # σ 的基线口径：同一个物理量，两种定义都成立，数值差约 2 倍
+    #
+    # σ = 可搬移能量 / 总能量。"可搬移"**相对哪条基线**算，决定 σ 的值：
+    #
+    #   服务态口径（上表）：可搬移 = Δe = (P_act − P_idle)/thr，
+    #       不可搬移 = P_idle/λ。含义 =「服务一直开着时，调度能动多少」。
+    #   硬地板口径：可搬移 = (P_act − P_floor)/thr，不可搬移 = P_floor/λ。
+    #       含义 =「把待机也门控到地板之后，还剩多少能动」。
+    #
+    # 两者都是实测、都不错——但**引用时必须写明是哪一种**，否则同一句话能差 2 倍。
+    # 这一条来自外部评审的追问（"你的 σ 是相对哪个基线定义的？"），确实该答。
+    # 本仓库 σ<0.4% 系列结论一律指**服务态口径**。
+    # ------------------------------------------------------------------
+    print(f"\n{'=' * 78}")
+    print("σ 的基线口径（同一个量、两种定义；引用时必须写明是哪一种）")
+    print("=" * 78)
+    print(f"  {'配置':<26}{'σ(服务态 P_idle)':>18}{'σ(硬地板 P_floor)':>20}{'比值':>8}")
+    print("  " + "-" * 76)
+    sigma_dual: dict[str, tuple[float, float]] = {}
+    for name, e_total, e_shift, e_imm, cfg_thr in configs:
+        s_idle = e_shift / e_total if e_total > 0 else 0.0
+        # 地板口径：把"服务态空闲里高于地板的那一段"也算进可搬移
+        e_shift_floor = e_shift + max(p_idle - p_floor, 0.0) / max(cfg_thr, 1e-9)
+        e_total_floor = p_floor / LAM + e_shift_floor
+        s_floor = e_shift_floor / e_total_floor if e_total_floor > 0 else 0.0
+        sigma_dual[name] = (s_idle, s_floor)
+        ratio = (s_floor / s_idle) if s_idle > 0 else float("nan")
+        print(f"  {name:<26}{s_idle:>17.2%}{s_floor:>19.2%}{ratio:>8.2f}")
+    batched_name = f"常开 + B={BATCH}"
+    if batched_name in sigma_dual:
+        si, sf = sigma_dual[batched_name]
+        print(f"\n  例：凑批后的常开配置 —— 服务态口径 σ={si:.2%}，硬地板口径 σ={sf:.2%}"
+              f"（相差 {sf / si:.1f} 倍）")
+    print("  ⚠️ 论文/README 里的 σ<0.4% 一律指**服务态口径**；换成硬地板口径会变成 ~0.7%，")
+    print("     两者对「时间平移值不值得做」的结论方向一致，但数值不能混用。")
 
     print("\n  **实际节省 = 碳强度空间 × σ。** 这是乘法关系，不是加法。")
     print("  本领域隐含假设 σ≈1，于是把 35% 的天花板当成了实际收益。")
