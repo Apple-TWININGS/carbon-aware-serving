@@ -800,7 +800,54 @@ own measured cold-start cost when the next ON window should begin. The policy is
 expect it to deliver the 33.7% that gating is worth and no more, until the instance itself can be
 released.
 
-### 7.1 Threats to validity
+### 7.2 What this framework predicts beyond one GPU
+
+Everything above is measured on **one accelerator**. The natural question is whether the σ
+framework says anything useful about the cluster-scale levers a single card cannot exercise —
+geographic load balancing, rack-level power gating, datacentre power capping. We state these as
+**predictions**, each with the measurement that would falsify it; designs are in `DIRECTIONS.md`.
+None of it is a result of this paper.
+
+The law splits rather than changes. Where this paper has one carbon signal over time, a fleet has
+two channels:
+
+$$\text{saving} \;=\; \underbrace{\Big(1 - \frac{c^{*}_{\text{time}}}{\bar c}\Big)\,\sigma_{\text{gate}}}_{\text{temporal}}
+\;+\; \underbrace{\Big(1 - \frac{c^{*}_{\text{region}}}{\bar c}\Big)\,\sigma_{\text{route}}}_{\text{spatial}}$$
+
+and the two are **substitutes, not a sum**: work routed elsewhere cannot also be shifted in time,
+and a region that has been powered down cannot serve as a spatial sink.
+
+**Spatial arbitrage is the strongest cluster lever, for a reason this paper measured.** Its
+headroom factor is far larger — regional intensity gaps of 5–8× against the 35% we measure across
+24 h within one grid — and σ_route can approach 1 because a request routed onto a fleet that is
+*already awake* adds only Δe and no standby. That is the cluster-scale version of our own λ*
+result: above the crossover the idle term is amortized away and σ rises to 70–77% (§5.5,
+measured). So the falsifiable prediction is sharper than "routing helps": **routing to an
+already-awake fleet pays; waking a fleet to receive the work does not**, because the destination's
+cold start and standby re-enter the ledger — structurally the same as this paper's 0.06 pp result.
+
+**Rack-level gating is the shortest path to closing this paper's main open boundary.** σ → 1
+requires standby → 0, which we could not measure inside a container (§5.7) and which is exactly
+the assumption the field's headline numbers rest on. At rack scale the DCIM layer *can* cut power,
+so the assumption becomes testable, and §A.5's E2 protocol transfers unchanged — including its
+refusal to invent a host number when no meter is available. Prediction: node-level gating saving
+rises from 33.7% (GPU-only) toward 100%, minus cold start (11.55 s measured) and queue drain, and
+minus whatever capacity another region must add to absorb the work.
+
+**Power capping is the one cluster lever our data predicts will disappoint.** The folk claim
+("150 W slow beats 300 W fast") is true per unit power and false per unit work: we measure power
+rising 56.3% while Δe falls 70.6×, so capping power — which also caps throughput — should *raise*
+J/token unless the capped segment's power falls faster than its throughput. It is the same
+accounting trap §6 retracts our own headline for, and it is testable in half a day.
+
+**What this framework cannot speak to.** Inter-region network energy (our meter reads the
+accelerator), host and node power (§3.5), fleet-level DCIM behaviour, and whether routable
+requests exist at all — our service model is a static batch and overstates latency, so a
+latency-tolerant routable population is an assumption, not a finding. Cooling and heat reuse are a
+different question again: they change how energy is *allocated*, not the shiftable share, and
+folding them into σ would blur the accounting rather than extend it.
+
+### 7.3 Threats to validity
 
 - **Static batching.** Throughput is measured on identical prompts generated together. Energy
   quantities are unaffected; the latency model overstates interactive latency.

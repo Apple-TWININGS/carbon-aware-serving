@@ -222,7 +222,20 @@ K 从 1 到 4，空闲功率只涨 **5.3%**，而**显存严格线性增长**（
 | **E3** vLLM 层级 | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | 层级表在 continuous batching 下是否成立 |
 | **E4** 可重复性 | `remote/repeat_and_ci.py` / `eval/uncertainty.py` | 把 §4.5 的"不可分辨"换成实测 CI |
 
-四个都**已写好代码、尚未执行**（本机无 GPU，远端 A800 需要 `CASB_SSH_*` 凭据）。
+**状态**：**E1 已跑通**（σ(λ) 相图 + 活环策略对照，产物 `data/results/load_regime_a800.json`，
+图 `figures/fig3_sigma_curve.png`）；**E4 已重跑**（新协议）；E2/E3 未跑。
+
+## 更大的方向（集群侧）
+
+单卡能做的到此为止。**集群省碳的四个方向**——地理套利（空间平移）、机柜级门控、
+DCIM 限功耗、大尺度时间平移——的强弱排序、本仓库实测给出的**可证伪预测**、
+每条的实验设计/判据/反面预案，见 [`DIRECTIONS.md`](DIRECTIONS.md)。
+
+一句话：**集群不推翻 σ，集群只是换了个方式抬高 σ**——抬高 σ 的手段永远是"让机器真的不在"：
+时间上叫门控，空间上叫"路由到本来就醒着的机队"。
+
+（E1/E4 已在远端 A800 上真跑过，协议坑与事故记录见 [`EXPERIMENTS.md`](EXPERIMENTS.md)；
+凭据走 `CASB_SSH_*` 环境变量。）
 
 ## 复现
 
