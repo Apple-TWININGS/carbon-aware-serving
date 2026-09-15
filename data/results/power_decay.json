@@ -1,0 +1,138 @@
+{
+ "kind": "power_decay_probe",
+ "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+ "started_utc": "2026-09-15T00:43:23Z",
+ "load_s": 30.0,
+ "tail_s": 240.0,
+ "bucket_s": 10.0,
+ "tol_W": 1.0,
+ "batch": 64,
+ "new_tokens": 128,
+ "cold_W": 46.22,
+ "load_W": 245.54,
+ "final_W": 48.04,
+ "time_to_within_tol_s": 50.0,
+ "buckets": [
+  {
+   "t_after_exit_s": 0.0,
+   "median_W": 50.62,
+   "within_tol": false
+  },
+  {
+   "t_after_exit_s": 10.0,
+   "median_W": 49.92,
+   "within_tol": false
+  },
+  {
+   "t_after_exit_s": 20.0,
+   "median_W": 49.52,
+   "within_tol": false
+  },
+  {
+   "t_after_exit_s": 30.0,
+   "median_W": 49.44,
+   "within_tol": false
+  },
+  {
+   "t_after_exit_s": 40.0,
+   "median_W": 49.32,
+   "within_tol": false
+  },
+  {
+   "t_after_exit_s": 50.0,
+   "median_W": 49.04,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 60.0,
+   "median_W": 48.85,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 70.0,
+   "median_W": 48.74,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 80.0,
+   "median_W": 48.64,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 90.0,
+   "median_W": 48.54,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 100.0,
+   "median_W": 48.45,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 110.0,
+   "median_W": 48.44,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 120.0,
+   "median_W": 48.34,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 130.0,
+   "median_W": 48.24,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 140.0,
+   "median_W": 48.23,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 150.0,
+   "median_W": 48.23,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 160.0,
+   "median_W": 48.14,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 170.0,
+   "median_W": 48.14,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 180.0,
+   "median_W": 48.14,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 190.0,
+   "median_W": 48.13,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 200.0,
+   "median_W": 48.04,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 210.0,
+   "median_W": 48.04,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 220.0,
+   "median_W": 48.04,
+   "within_tol": true
+  },
+  {
+   "t_after_exit_s": 230.0,
+   "median_W": 48.09,
+   "within_tol": true
+  }
+ ],
+ "recommended_floor_decay_s": 75.0
+}

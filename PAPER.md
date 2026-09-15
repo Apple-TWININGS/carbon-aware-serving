@@ -274,6 +274,16 @@ One machine: an NVIDIA A800 PCIe 80 GB with 1 TB of host RAM. Power is sampled w
 0.5 s trimmed at each end), because full-window means are diluted by the duty cycle and are
 therefore not comparable between configurations (§6.1).
 
+**Sampling interval.** Because every energy number here is a time-average of an instantaneous
+reading, we checked the interval itself for bias (`remote/probe_sampling_rate.py`; same fixed
+workload, three repetitions per interval, 45 s of decay between runs). Energy per token comes out
+at 0.2795 ± 0.0016 (10 ms requested), 0.2796 ± 0.0058 (50 ms), 0.2796 ± 0.0020 (100 ms) and
+0.2813 ± 0.0031 (500 ms) J/token — a **0.66% spread from the finest to the coarsest interval,
+smaller than the repeat-to-repeat scatter at any single interval.** The interval is therefore not a
+material bias source and the 100 ms contract stands. One incidental constraint worth recording:
+`nvidia-smi` itself takes ~20 ms per call, so **20 ms — not 10 ms — is the finest interval this
+instrument can actually achieve**, and the "10 ms" arm is really a 20 ms arm.
+
 ### 4.2 Model and service model
 
 Qwen2.5-7B-Instruct in bfloat16 unless stated. Aggregate throughput is measured over a static

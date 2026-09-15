@@ -46,6 +46,11 @@ FILES = [
      "data/results/vllm_levers_a800.json"),      # E3 vLLM 层级
     ("/root/autodl-tmp/lever_audit/repeat.json",
      "data/results/repeat_a800.json"),           # E4 可重复性
+    # 探针产物：不属于 E1–E5，但被论文的方法学一节（§4.1 采样间隔）直接引用
+    ("/root/autodl-tmp/lever_audit/power_decay.json",
+     "data/results/power_decay.json"),           # 重负载后回地板需要多久
+    ("/root/autodl-tmp/lever_audit/sampling_rate.json",
+     "data/results/sampling_rate.json"),         # 采样频率敏感性
 ]
 
 ROOT = Path(__file__).resolve().parents[1]
