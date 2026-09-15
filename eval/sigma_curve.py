@@ -415,19 +415,16 @@ def _labels(zh: bool) -> dict:
             "title": "σ(λ)：时间选择的碳价值随负载率上升（E1）",
             "model": r"模型 $\sigma=\Delta e/(P_{idle}/\lambda+\Delta e)$（canonical 的 Δe）",
             "model_ref": r"模型（本轮实测 $\Delta e_{ref}$）",
-            "share": r"实测份额（该点**自己的** Δe，随负载自然凑批）",
+            "share": r"实测份额（该点自己的 Δe，随负载自然凑批）",
             "meas": r"实测 $\sigma$（两策略对照反解）",
             "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
             "lamstar_note": "σ=50% 分界：空闲项与 Δe 交换主导权",
             "lamstar_b1": r"$\lambda^*_{B=1}=P_{idle}/\Delta e(1)$",
-            "lamstar_b1_note": "低负载下服务自然只凑到 batch≈1\n⇒ 实测散点在这里跨过 50%",
+            "lamstar_b1_note": "低负载下服务自然只凑到 batch≈1\n实测散点在这里跨过 50%",
             "gate": r"$\lambda_{gate}$：进程退出式门控上限",
-            "band": "σ<1%（**B=256 模型**口径）：时间选择兑现不了的区间\n（本仓库全部活环实验在此，λ=4）",
-            "repo": r"本仓库活环实验 $\lambda$=4",
+            "band": "σ<1%（按 B=256 模型口径）\n时间选择兑现不了的区间：本仓库全部活环实验在此（λ=4）\n注：绿圈用各点自己的 Δe，可以高于此带",
+            "repo": r"本仓库活环实验 $\lambda$=4（论文口径）",
             "ceiling": "实测吞吐上限",
-            "mixing": ("⚠️ 图里有两套 σ 口径：蓝线/粉带/蓝点用 Δe(B=256)，"
-                       "绿圈/红方块用各点**实测**的 Δe —— 低负载下后者大 2–3 个数量级，"
-                       "所以散点在 λ≈26 处就跨过 50%，而红线在 2016"),
         }
     return {
         "xl": r"arrival rate $\lambda$ (tok/s)",
@@ -435,22 +432,54 @@ def _labels(zh: bool) -> dict:
         "title": r"$\sigma(\lambda)$: the carbon value of time-shifting grows with load (E1)",
         "model": r"model $\sigma=\Delta e/(P_{idle}/\lambda+\Delta e)$ (canonical Δe)",
         "model_ref": r"model (this run's measured $\Delta e_{ref}$)",
-        "share": r"measured share (that point's **own** Δe; batching emerges with load)",
+        "share": r"measured share (that point's own Δe; batching emerges with load)",
         "meas": r"measured $\sigma$ (two-policy inversion)",
         "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
         "lamstar_note": "sigma=50%: standby term and Δe swap dominance",
         "lamstar_b1": r"$\lambda^*_{B=1}=P_{idle}/\Delta e(1)$",
-        "lamstar_b1_note": "at low load the service only ever forms batch~1,\nso the measured points cross 50% here",
+        "lamstar_b1_note": "at low load the service only ever forms batch~1\nthe measured points cross 50% here",
         "gate": r"$\lambda_{gate}$: per-window process-exit gating ceiling",
-        "band": "sigma<1% (**B=256 model** convention): time-shifting cannot pay off\n(all live-loop runs of this repo sit here, lambda=4)",
-        "repo": r"repo live-loop $\lambda$=4",
+        "band": "sigma<1% (B=256 model convention)\nwhere time-shifting cannot pay off; all repo live-loop runs sit here (lambda=4)\nNB: green circles use each point's own Δe and may sit above this band",
+        "repo": r"repo live-loop $\lambda$=4 (paper convention)",
         "ceiling": "measured throughput ceiling",
-        "mixing": ("WARNING: two sigma conventions share this axes: the blue curve / "
-                   "pink band / blue dot use Δe(B=256), while the green circles and red "
-                   "squares use each point's OWN measured Δe -- which is 2-3 orders of "
-                   "magnitude larger at low load. Hence the scatter crosses 50% near "
-                   "lambda=26 while the red line sits at 2016"),
     }
+
+
+def missing_glyphs(text: str, font_path: str | None) -> list[str]:
+    """字体里**没有字形**的字符（渲染出来是豆腐块 □）。
+
+    为什么必须单独查一次：**控制台能打 ≠ 图里能画**。它们是两个独立的坑：
+      · 控制台：`'⇒'.encode('gbk')` 失败 ⇒ UnicodeEncodeError（见 tests/test_console_encoding.py）；
+      · 图：字体里没有 `⇒` 的字形 ⇒ 悄悄画成一个空方框，**不报错**。
+    实测本仓库用的中文字体有 `σ Δ λ ≈ → —`，但**没有 `⇒`** —— 于是
+    「低负载下服务自然只凑到 batch≈1 ⇒ 实测散点在这里跨过 50%」的第二行开头
+    变成了一个方框。这类问题只能靠字形覆盖表查，不能靠眼力。
+    """
+    if not font_path:
+        return []
+    try:
+        from matplotlib import ft2font
+        face = ft2font.FT2Font(font_path)
+        return sorted({c for c in text if c.strip() and face.get_char_index(ord(c)) == 0})
+    except Exception as exc:                                     # noqa: BLE001
+        print(f"[warn] 查字形覆盖失败（{type(exc).__name__}: {exc}）——跳过检查",
+              flush=True)
+        return []
+
+
+def check_labels_render(L: dict[str, str], font_path: str | None) -> list[str]:
+    """把 L 里每个标签过一遍字形覆盖；返回 (键, 缺字) 列表，并**响亮打印**。"""
+    bad = []
+    for key, text in L.items():
+        miss = missing_glyphs(text, font_path)
+        if miss:
+            bad.append((key, miss))
+            print(f"[warn] 图标签 {key!r} 里这些字符在该字体中**没有字形**，"
+                  f"会渲染成豆腐块：{''.join(miss)}", flush=True)
+    if bad:
+        print("[warn] 修法：换成字体里有的字符（本字体有 → ≈ σ Δ λ 等），"
+              "不要指望 matplotlib 报错——它不会。", flush=True)
+    return bad
 
 
 def make_figure(doc: dict, info: dict, out: Path) -> None:
@@ -467,6 +496,18 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
               flush=True)
     matplotlib.rcParams["axes.unicode_minus"] = False
     L = _labels(bool(font))
+    # ⚠️ `_cjk_font()` 返回的是**字体族名**，而字形覆盖表要**文件路径**。
+    # 直接把族名丢给 FT2Font 会 FileNotFoundError（第一版就是这么写的，于是检查静默失效）。
+    font_path = None
+    if font:
+        try:
+            from matplotlib import font_manager
+            font_path = font_manager.findfont(
+                font_manager.FontProperties(family=font), fallback_to_default=False)
+        except Exception as exc:                                 # noqa: BLE001
+            print(f"[warn] 找不到 {font!r} 的字体文件（{type(exc).__name__}），"
+                  f"跳过字形覆盖检查", flush=True)
+    check_labels_render(L, font_path)
 
     ref = info["ref"]
     de_canon = ref["delta_e_J_per_tok"]
@@ -526,8 +567,11 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
                     zorder=6)
 
     ax.axvline(lam_star, color="#d62728", ls="--", lw=1.6, zorder=2)
+    # ⚠️ 注释放在**右上方的空白处**，箭头短而清楚。
+    # 此前放在 y≈0.16%（紧跟轴底）且箭头从右侧文字回指 (lam_star, 0.28)，
+    # 于是那条红色虚线箭头正好从第二行文字中间穿过去——看上去像给文字加了删除线。
     ax.annotate(f"{L['lamstar']}={lam_star:.0f} tok/s\n{L['lamstar_note']}",
-                xy=(lam_star, 0.28), xytext=(lam_star * 1.15, 0.16),
+                xy=(lam_star, 1.5), xytext=(lam_star * 1.2, 3.0),
                 fontsize=9, color="#d62728", zorder=6,
                 arrowprops=dict(arrowstyle="->", color="#d62728", lw=1.2))
 
@@ -549,11 +593,14 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
                     color="#b35c00", ha="right", zorder=6)
 
     if 4.0 in lams:
-        s4 = _num(next(r for r in info["load_rows"]
-                       if _num(r.get("lam_target")) == 4.0
-                       ).get("optimizable_share_batched"))
+        # ⚠️ 这个点的 x 坐标是 **λ=4（目标）**，所以分母也必须是 λ=4。
+        # 此前用的是产物里的 `optimizable_share_batched`，它的分母是**饱和后的 λ_real=2.86**
+        # ⇒ 同一个 x 上算出 σ=0.14%，与论文/README 头条的 0.198% 打对台，
+        # 而且和绿圈（9.7%，各点自己的 Δe）、红方块（两策略反解）凑成同一 x 上四个 σ 值。
+        # 现在统一到论文口径：λ=4、P_idle 取 canonical、Δe 取 B=256。
+        s4 = sigma_of(ref["delta_e_J_per_tok"], ref["p_idle_W"] / 4.0)
         ax.plot([4.0], [max(s4, 1e-6) * 100], "o", ms=9, color="#1f77b4", zorder=5)
-        ax.annotate(f"{L['repo']}: σ={s4:.2%}",
+        ax.annotate(f"{L['repo']}: σ={s4:.3%}",
                     xy=(4.0, max(s4, 1e-6) * 100), xytext=(4.0 * 1.6, 0.06),
                     fontsize=8.5, color="#1f77b4", zorder=6,
                     arrowprops=dict(arrowstyle="->", color="#1f77b4", lw=1.0))
