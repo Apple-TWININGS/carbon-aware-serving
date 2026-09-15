@@ -116,15 +116,40 @@ def test_lever_hierarchy_is_scoped_to_static_batching(paper: str) -> None:
 # 待跑实验的清单必须存在且不得被悄悄标成"已完成"
 # ---------------------------------------------------------------------------
 
-def test_experiments_doc_lists_all_four_harnesses() -> None:
+def test_experiments_doc_lists_all_five_harnesses_and_probes() -> None:
     text = read(EXPERIMENTS)
-    for exp in ("E1", "E2", "E3", "E4"):
+    for exp in ("E1", "E2", "E3", "E4", "E5"):
         assert exp in text, f"EXPERIMENTS.md 缺少 {exp}"
     for script in ("remote/sweep_load_regime.py", "eval/sigma_curve.py",
                    "remote/measure_node_power.py", "eval/node_power_report.py",
                    "remote/serve_vllm_levers.py", "eval/vllm_lever_summary.py",
-                   "remote/repeat_and_ci.py", "eval/uncertainty.py"):
+                   "remote/repeat_and_ci.py", "eval/uncertainty.py",
+                   "remote/probe_power_limit.py",
+                   # 四个方法学探针（P3/P4 是同一脚本的两个模式）
+                   "remote/probe_power_decay.py", "remote/probe_sampling_rate.py",
+                   "remote/probe_gap_power.py"):
         assert script in text, f"EXPERIMENTS.md 里没有登记 {script}"
+    for probe in ("P1", "P2", "P3", "P4"):
+        assert probe in text, f"EXPERIMENTS.md 缺少探针 {probe}"
+
+
+def test_experiments_header_status_is_not_stale() -> None:
+    """文档头部不得再声称"全部尚未执行"。
+
+    守卫的是**头部与进度表漂移**：本轮真的发生过一次——标题写着"四个待跑实验"、
+    前言写着"全部为「已写好代码、尚未执行」"，而同一文件的进度表里 E1 与 E4 都是 ✅。
+    这类矛盾审稿人一眼就看到，而且是纯文字性的，删改别的章节时最容易顺手带回来。
+    """
+    text = read(EXPERIMENTS)
+    ran = [ROOT / "data/results/load_regime_a800.json",
+           ROOT / "data/results/repeat_a800.json"]
+    if any(p.exists() for p in ran):
+        head = text[:2000]
+        assert "尚未执行" not in head, (
+            "E1/E4 的产物已存在，但 EXPERIMENTS.md 的前言仍声称「尚未执行」")
+        assert "四个待跑实验" not in text, "标题必须反映实际数量（五个实验 + 四个探针）"
+        for probe in ("P1", "P2", "P3"):
+            assert probe in text, f"已跑的探针 {probe} 必须登记"
 
 
 def test_experiments_are_declared_not_yet_run() -> None:
@@ -139,12 +164,51 @@ def test_experiments_are_declared_not_yet_run() -> None:
         "E2": ROOT / "data/results/node_power_a800.json",
         "E3": ROOT / "data/results/vllm_levers_a800.json",
         "E4": ROOT / "data/results/repeat_a800.json",
+        "E5": ROOT / "data/results/power_limit_a800.json",
     }
     for exp, path in artifacts.items():
         if not path.exists():
             assert "未跑" in text, (
                 f"{path.name} 不存在，EXPERIMENTS.md 的进度表必须仍标注「未跑」"
             )
+    # E5 的阻塞原因必须写具体，不能只写"未跑"
+    assert "Insufficient Permissions" in text, (
+        "E5 未跑必须写明具体阻塞原因（容器内 `nvidia-smi -pl` 返回 Insufficient Permissions），"
+        "而不是含糊的「需要权限」")
+
+
+# ---------------------------------------------------------------------------
+# 空闲项的热状态口径（P3/P4）：正文必须写到，且必须带上条件
+# ---------------------------------------------------------------------------
+
+def test_paper_documents_the_idle_term_uncertainty(paper: str) -> None:
+    """§4.5.2 必须存在，并且把「空闲基线依赖热状态」写成条件而不是脚注。
+
+    这是本轮唯一一处**加强**主结论的发现（分母不干净，而主结论的余量有两个数量级），
+    但它的写法很容易在改写 §4.5 时被裁掉——裁掉之后论文就会宣称一个它没有的精度。
+    """
+    assert "### 4.5.2" in paper, "论文必须有 §4.5.2（空闲项已知到什么程度）"
+    for token in ("thermal history", "38 °C", "45 °C", "52 °C"):
+        assert token in paper, f"§4.5.2 缺少实测证据：{token}"
+    assert "+0.65%" in paper and "+9.56%" in paper, "两个臂的误差必须都写出"
+    # 也必须写出它**不影响**主结论，否则读者会以为论文被推翻
+    assert "margin" in paper.lower(), "必须说明主结论对这个误差不敏感（余量足够大）"
+
+
+def test_readme_carries_the_idle_section(readme: str) -> None:
+    assert "### 7." in readme, "README 必须有 §7（低 λ 账目精度）"
+    assert "热状态" in readme or "卡温" in readme, "README §7 必须写明真变量是卡温"
+    for token in ("+0.65%", "+9.56%"):
+        assert token in readme, f"README §7 缺少实测值 {token}"
+
+
+def test_formula_audit_records_the_baseline_finding() -> None:
+    """公式审计必须把这条登记在案——审稿人查"数字怎么来的"先看这里。"""
+    text = read(ROOT / "FORMULA_AUDIT.md")
+    assert "B3" in text, "FORMULA_AUDIT.md 必须登记 B3（空闲基线的热状态口径）"
+    assert "热状态" in text, "B3 必须写明问题是「热状态」而非公式"
+    assert "不来自" in text or "P3/P4" in text, (
+        "B3 必须注明它不是 formula_audit.py 查出来的，而是真机探针测出来的")
 
 
 def test_paper_points_at_the_experiment_protocol(paper: str) -> None:

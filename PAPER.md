@@ -192,6 +192,14 @@ arrival rate at which the two terms are equal is
 
 $$\lambda^{*} = \frac{P_{idle}}{\Delta e(B)}.$$
 
+One caveat travels with the first term, and we measured it rather than assuming it away (§4.5.2):
+**P_idle is not a constant of the machine.** It is a function of the card's recent thermal history,
+readings for one logical state spanning 67.0–69.1 W across sessions and drifting by up to ~11 W
+within a session. At low λ this term is 90–99.8% of E/N, so at low λ the decomposition is only
+meaningful when the idle baseline is stated together with the state it was measured in — and it is
+one reason this paper's σ claims survive: they are bounded by a quantity whose uncertainty is a few
+percent, against a margin of two orders of magnitude.
+
 ### 3.3 Flexibility as a scalar
 
 We define the **flexibility budget D** as the maximum delay, in seconds, that a request may
@@ -384,19 +392,76 @@ floor) manufactures a −6.85% difference that does not exist. We report this be
 failure mode §6 documents, caught this time by our own audit script
 (`scripts/audit_e4_claims.py`) before it reached a conclusion.
 
+### 4.5.2 How well the *idle* term is known, and why it caps the resolution at low λ
+
+The model of §3.2 has two terms, and at the load where single-instance deployments actually run,
+one of them is almost the whole equation: at λ = 4 tok/s the idle term `P_idle/λ` is **90%** of
+E/N unbatched and **99.8%** at B = 256. A resolution statement about this paper's central quantity
+is therefore a statement about how well `P_idle` is known — and it is the least reproducible number
+in the accounting, because it tracks the card's thermal history.
+
+Two probes measured this directly (`remote/probe_gap_power.py`, two modes; artifacts
+`gap_power_a800.json`, `thermal_bias.json`; table via `eval/gap_power_report.py`).
+
+**It is not a slow decay after each burst.** Aligning every inter-burst interval on the end of the
+burst that precedes it and averaging gives a curve that is **flat from τ ≈ 2 s onward**: at λ = 4 it
+is 68.4–69.1 W over τ ∈ [2, 42] s, a spread of **0.74 W (1.1%)**, and at λ = 16 flat at ~70.2 W over
+τ ∈ [2, 17] s (0.90 W, 1.3%). The card returns to a quasi-idle level within **1–2 s** of generation
+stopping; the 50 s constant of §4.1 is a property of the bare floor, not of the inter-burst idle.
+
+**What does move is the card's temperature.** The same λ = 4 point, run twice in one session with
+the same worker process so that only heat differs — the hot arm following 180 s at 297 W and a 20 s
+cooldown, which is exactly the cooldown this repository's original sweeps used:
+
+| Arm | card temp | mean sub-threshold power | offset vs the P_idle used | model error |
+|---|---|---|---|---|
+| cold, P_idle measured in the same settled state | 38 °C | 68.67 W | +0.84 W | **+0.65%** |
+| hot, after 180 s at 297 W + 20 s cooldown | 45 °C | 75.81 W | +7.98 W | **+9.56%** |
+
+Across the load sweep the offset is monotone in temperature: +0.61 W at 38 °C, +2.25 W at 41 °C,
+**+10.83 W at 52 °C** (15.9% of P_idle). The residual is exactly this offset times the
+sub-threshold time per token, which is why the model's *relative* error stayed near 0.35% across a
+25× range of λ while the offset grew 18× — t_sub per token falls as fast as the offset rises. That
+coincidence is fragile, and it is the reason this paper does not claim better than a few percent on
+E/N at λ = 4.
+
+Three consequences, and we state them rather than hide them behind the flat 0.35%.
+
+First, this explains a residual our own earlier sweep reported: its λ ≈ 2.9 point ran **last**, after
+seven load points with a 20 s cooldown, and its sub-threshold power was 74.83 W against a P_idle of
+69.11 W measured at the **start** of the session — an offset of +5.72 W, which predicts
++1.888 J/token against the +1.873 observed. That run recorded no temperature at all (`nan`), so it
+could not check itself. The lesson is not that the decomposition is wrong but that **its dominant
+term is only defined together with the thermal state it was measured in**.
+
+Second, a post-hoc idle reading does not repair it. Recomputing the hot arm against its own idle
+measured 20–40 s *after* the arm gives +5.57%, not +0.65%: the level is still relaxing, so a single
+after-the-fact reading is not a valid control either. The honest protocol at low λ is to measure the
+idle **inside** the operating point's thermal state, or to report the provenance of the idle value.
+
+Third, and this is the reason the paper's thesis survives: the central negative result has an
+enormous margin. Selection can move at most 35% of an idle-dominated energy budget whose dominant
+term is itself uncertain at the few-percent level, so σ < 0.4% does not depend on resolving the idle
+term. Our own retraction in §6 was a failure to notice exactly this asymmetry — a 3% claim read off a
+quantity with a 3–5% uncertainty floor.
+
 ### 4.6 What is measured and what is not
 
 **Measured:** load-phase and idle power in every stated context state; per-state power; wake
 time and wake energy; the lever sweep including precision, prompt length and output length; the
 cold-start phase decomposition; co-residency idle power, VRAM and throughput; the closed-loop
-service run, including its per-window power and carbon.
+service run, including its per-window power and carbon; the post-fix deadline sweep (§5.5); and the
+instrument probes behind §4.1 and §4.5.2 — decay time, sampling-interval sensitivity, the
+inter-burst power trajectory, and the cold/hot-arm idle comparison.
 
 **Modelled** (computed from measured quantities): the arrival process λ; the batch-formation
 delay (B−1)/2λ; the window-selection optimum c*; the duty-cycle cost that follows from measured
 P_floor, T_wake and E_wake on the trace.
 
 **Not measured:** continuous batching; tail latency under co-residency; consolidated
-deployments beyond K=4; *instance-level* standby and cold start; any grid other than UK 2024.
+deployments beyond K=4; *instance-level* standby and cold start; node-level gating saving (E2);
+the lever hierarchy under vLLM (E3); a schedulable power cap (E5 — not reachable from a container);
+any grid other than UK 2024.
 
 ---
 
