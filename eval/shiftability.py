@@ -35,6 +35,15 @@ BATCH = 256
 
 
 def main() -> int:
+    # --- 控制台编码守卫（Windows GBK）---
+    # Windows 控制台默认 GBK，而下面的汇总里有 GBK 编不出的字符（✓ ✗ ⚠️ ⇒ − Δ̄ 之类），
+    # 直接写 stdout 会抛 UnicodeEncodeError —— **算完了却打不出来**，且只在本地复现
+    # （远端是 UTF-8）。见 tests/test_console_encoding.py。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     sweep = load_sweep(ROOT / "data/results/sweep_ext_a800.json")
     vals = C.load_carbon()["values"]
     c_bar = sum(vals) / len(vals)

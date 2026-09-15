@@ -112,11 +112,18 @@ def canonical_reference() -> dict:
     if not rows:
         raise SystemExit("canonical 的批扫描里没有 bfloat16 行；口径证据不足")
     mx = max(rows, key=lambda r: r["batch"])
+    mn = min(rows, key=lambda r: r["batch"])
     p_idle = C.POWER_STATES_W["idle_serving_W"]
     de = (mx["load_W"] - p_idle) / mx["tok_per_s"]
+    # ⚠️ 图里必须画**两条** λ*：低负载下服务自然只凑到 batch≈1，实测散点跨 50% 的位置
+    # 由 Δe(B=1) 决定（λ*_B1 ≈ 28.5），而蓝线/粉带用的是 Δe(B_max)（λ*=2016.4）。
+    # 只画后者会让读者以为散点应该在 2016 处穿过 50% —— 实际那里散点已经在 72%。
+    de1 = (mn["load_W"] - p_idle) / mn["tok_per_s"]
     return {"p_idle_W": p_idle,
             "p_floor_W": C.POWER_STATES_W["floor_W"],
             "batch": mx["batch"], "delta_e_J_per_tok": de,
+            "batch_min": mn["batch"], "delta_e_b1_J_per_tok": de1,
+            "lam_star_b1_tok_s": p_idle / de1,
             "ceiling_tok_s": mx["tok_per_s"],
             "lam_star_tok_s": p_idle / de,
             "source": "eval/canonical.py + data/results/sweep_ext_a800.json"}
@@ -250,6 +257,21 @@ def print_tables(doc: dict, ref: dict) -> dict:
         print("  ⚠️ 饱和点（到达超过本机能力，λ实测 < λ目标；网格里那一行的自变量取 λ实测）："
               + ", ".join(f"{_num(r.get('lam_target')):g}→"
                           f"{_num(r.get('tok_per_s')):.0f}" for r in sat))
+
+    # ⚠️ 这张图（与表 1）里**同时活着两套 σ 口径**，读之前必须知道哪一列是哪一套。
+    ls_b1 = _num(ref.get("lam_star_b1_tok_s"))
+    band_hi = ref["lam_star_tok_s"] / 99.0
+    print("\n  [口径警告] 表 1 与 fig.3 里有两套 σ：")
+    print(f"    · **B={ref['batch']} 模型**口径（Δe={ref['delta_e_J_per_tok']:.5f} J/tok）："
+          f"λ*={ref['lam_star_tok_s']:.1f} tok/s，σ<1% 的区间是 λ<{band_hi:.1f} tok/s")
+    print(f"    · **各点自己实测的 Δe**口径（低负载下自然只凑到 batch≈1，"
+          f"Δe(B={ref.get('batch_min')})={_num(ref.get('delta_e_b1_J_per_tok')):.4f} J/tok）："
+          f"散点在 λ*_B1={ls_b1:.1f} tok/s 处跨过 50%")
+    print(f"    ⇒ 实测散点跨 50% 的位置（λ≈{ls_b1:.0f}）比红线（λ*={ref['lam_star_tok_s']:.0f}）"
+          f"靠左 **{ref['lam_star_tok_s'] / ls_b1:.0f} 倍**；红线所在处实测 σ≈"
+          f"{100 * _num(next((r.get('optimizable_share_realized') for r in load_rows if _num(r.get('lam_target')) == 2016.0), float('nan'))):.0f}%，不是 50%。")
+    print("    这不是矛盾，是两套口径：低负载下服务凑不出满批，Δe 大 2–3 个数量级。"
+          "引用 λ* 时必须写明是哪一档 batch 的 λ*。")
 
     print("\n[表 2] 模型预测（同一式子，用 canonical 的 Δe 与本轮的 Δe_ref）")
     hdr2 = (f"  {'λ (tok/s)':>10}{'P_idle/λ':>11}{'Δe_canon':>11}{'Δe_ref':>10}"
@@ -393,14 +415,19 @@ def _labels(zh: bool) -> dict:
             "title": "σ(λ)：时间选择的碳价值随负载率上升（E1）",
             "model": r"模型 $\sigma=\Delta e/(P_{idle}/\lambda+\Delta e)$（canonical 的 Δe）",
             "model_ref": r"模型（本轮实测 $\Delta e_{ref}$）",
-            "share": r"实测份额（该点自己的 Δe）",
+            "share": r"实测份额（该点**自己的** Δe，随负载自然凑批）",
             "meas": r"实测 $\sigma$（两策略对照反解）",
             "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
             "lamstar_note": "σ=50% 分界：空闲项与 Δe 交换主导权",
+            "lamstar_b1": r"$\lambda^*_{B=1}=P_{idle}/\Delta e(1)$",
+            "lamstar_b1_note": "低负载下服务自然只凑到 batch≈1\n⇒ 实测散点在这里跨过 50%",
             "gate": r"$\lambda_{gate}$：进程退出式门控上限",
-            "band": "σ<1%：时间选择兑现不了的区间\n（本仓库全部活环实验在此，λ=4）",
+            "band": "σ<1%（**B=256 模型**口径）：时间选择兑现不了的区间\n（本仓库全部活环实验在此，λ=4）",
             "repo": r"本仓库活环实验 $\lambda$=4",
             "ceiling": "实测吞吐上限",
+            "mixing": ("⚠️ 图里有两套 σ 口径：蓝线/粉带/蓝点用 Δe(B=256)，"
+                       "绿圈/红方块用各点**实测**的 Δe —— 低负载下后者大 2–3 个数量级，"
+                       "所以散点在 λ≈26 处就跨过 50%，而红线在 2016"),
         }
     return {
         "xl": r"arrival rate $\lambda$ (tok/s)",
@@ -408,14 +435,21 @@ def _labels(zh: bool) -> dict:
         "title": r"$\sigma(\lambda)$: the carbon value of time-shifting grows with load (E1)",
         "model": r"model $\sigma=\Delta e/(P_{idle}/\lambda+\Delta e)$ (canonical Δe)",
         "model_ref": r"model (this run's measured $\Delta e_{ref}$)",
-        "share": r"measured share (that point's own Δe)",
+        "share": r"measured share (that point's **own** Δe; batching emerges with load)",
         "meas": r"measured $\sigma$ (two-policy inversion)",
         "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
         "lamstar_note": "sigma=50%: standby term and Δe swap dominance",
+        "lamstar_b1": r"$\lambda^*_{B=1}=P_{idle}/\Delta e(1)$",
+        "lamstar_b1_note": "at low load the service only ever forms batch~1,\nso the measured points cross 50% here",
         "gate": r"$\lambda_{gate}$: per-window process-exit gating ceiling",
-        "band": "sigma<1%: time-shifting cannot pay off\n(all live-loop runs of this repo sit here, lambda=4)",
+        "band": "sigma<1% (**B=256 model** convention): time-shifting cannot pay off\n(all live-loop runs of this repo sit here, lambda=4)",
         "repo": r"repo live-loop $\lambda$=4",
         "ceiling": "measured throughput ceiling",
+        "mixing": ("WARNING: two sigma conventions share this axes: the blue curve / "
+                   "pink band / blue dot use Δe(B=256), while the green circles and red "
+                   "squares use each point's OWN measured Δe -- which is 2-3 orders of "
+                   "magnitude larger at low load. Hence the scatter crosses 50% near "
+                   "lambda=26 while the red line sits at 2016"),
     }
 
 
@@ -497,6 +531,16 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
                 fontsize=9, color="#d62728", zorder=6,
                 arrowprops=dict(arrowstyle="->", color="#d62728", lw=1.2))
 
+    # 第二条 λ*：低负载下服务只凑到 batch≈1，实测散点跨 50% 的位置在这里。
+    # 只画 B=256 那条会让读者以为散点该在 2016 处穿过 50%（实际那里已是 72%）。
+    lam_star_b1 = _num(ref.get("lam_star_b1_tok_s"))
+    if lam_star_b1 == lam_star_b1 and lam_star_b1 > x_lo:
+        ax.axvline(lam_star_b1, color="#8c564b", ls="-.", lw=1.5, zorder=2)
+        ax.annotate(f"{L['lamstar_b1']}={lam_star_b1:.1f} tok/s\n{L['lamstar_b1_note']}",
+                    xy=(lam_star_b1, 30.0), xytext=(lam_star_b1 * 1.25, 12.0),
+                    fontsize=8.5, color="#8c564b", zorder=6,
+                    arrowprops=dict(arrowstyle="->", color="#8c564b", lw=1.0))
+
     gate = _num(doc.get("measurements", {}).get("gating_ceiling_tok_s"))
     if gate == gate and gate > 0:
         ax.axvline(gate, color="#ff7f0e", ls=":", lw=1.8, zorder=2)
@@ -540,6 +584,14 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    # Windows 控制台默认 GBK，而汇总里有 `⚠️`（U+26A0 U+FE0F）——算完了却打不出来。
+    # 同类问题本仓库已犯四次（probe_gap_power / remote_run / uncertainty / 本文件），
+    # 故加静态守卫 tests/test_console_encoding.py。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(description="E1 σ(λ)：出表 + 出图")
     ap.add_argument("--artifact", default=str(DEFAULT_ARTIFACT))
     ap.add_argument("--fig", default=str(DEFAULT_FIG))

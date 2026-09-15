@@ -299,6 +299,15 @@ def sec_f_closed_loop() -> None:
 
 
 def main() -> int:
+    # --- 控制台编码守卫（Windows GBK）---
+    # Windows 控制台默认 GBK，而下面的汇总里有 GBK 编不出的字符（✓ ✗ ⚠️ ⇒ − Δ̄ 之类），
+    # 直接写 stdout 会抛 UnicodeEncodeError —— **算完了却打不出来**，且只在本地复现
+    # （远端是 UTF-8）。见 tests/test_console_encoding.py。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     d = sec_a_inputs()
     sec_b_baseline(d)
     sec_c_sigma(d)

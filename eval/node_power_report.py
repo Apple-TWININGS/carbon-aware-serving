@@ -198,6 +198,15 @@ def model_gpu_share(p_host: float, p_idle: float) -> float:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    # --- 控制台编码守卫（Windows GBK）---
+    # Windows 控制台默认 GBK，而下面的汇总里有 GBK 编不出的字符（✓ ✗ ⚠️ ⇒ − Δ̄ 之类），
+    # 直接写 stdout 会抛 UnicodeEncodeError —— **算完了却打不出来**，且只在本地复现
+    # （远端是 UTF-8）。见 tests/test_console_encoding.py。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(description="E2 节点级功耗报告（读 node_power_a800.json）")
     ap.add_argument("--artifact", default=str(P_NODE))
     ap.add_argument("--paper", default=str(P_PAPER))

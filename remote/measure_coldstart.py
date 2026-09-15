@@ -31,6 +31,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+import sys
 
 T_START = time.time()
 QUERY = ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"]
@@ -124,6 +125,15 @@ def one_run(model: str, sampler: Sampler, do_drop: bool) -> dict:
 
 
 def main() -> int:
+    # --- 控制台编码守卫（Windows GBK）---
+    # Windows 控制台默认 GBK，而下面的汇总里有 GBK 编不出的字符（✓ ✗ ⚠️ ⇒ − Δ̄ 之类），
+    # 直接写 stdout 会抛 UnicodeEncodeError —— **算完了却打不出来**，且只在本地复现
+    # （远端是 UTF-8）。见 tests/test_console_encoding.py。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="/root/autodl-tmp/models/Qwen2.5-7B-Instruct")
     ap.add_argument("--out", default="/root/autodl-tmp/lever_audit/coldstart.json")

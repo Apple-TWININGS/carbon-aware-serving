@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 GITIGNORE = ROOT / ".gitignore"
@@ -65,6 +66,15 @@ def check():
 
 
 def main():
+    # --- 控制台编码守卫（Windows GBK）---
+    # Windows 控制台默认 GBK，而下面的汇总里有 GBK 编不出的字符（✓ ✗ ⚠️ ⇒ − Δ̄ 之类），
+    # 直接写 stdout 会抛 UnicodeEncodeError —— **算完了却打不出来**，且只在本地复现
+    # （远端是 UTF-8）。见 tests/test_console_encoding.py。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     check()
     print("✅ .gitignore 契约验证通过：复现凭证可入库，原始/派生数据已隔离")
 
