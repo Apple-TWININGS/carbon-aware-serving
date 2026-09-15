@@ -51,6 +51,8 @@ FILES = [
      "data/results/power_decay.json"),           # 重负载后回地板需要多久
     ("/root/autodl-tmp/lever_audit/sampling_rate.json",
      "data/results/sampling_rate.json"),         # 采样频率敏感性
+    ("/root/autodl-tmp/lever_audit/gap_power.json",
+     "data/results/gap_power_a800.json"),        # P3 间隙功率轨迹（低 λ 残差的机理）
 ]
 
 ROOT = Path(__file__).resolve().parents[1]

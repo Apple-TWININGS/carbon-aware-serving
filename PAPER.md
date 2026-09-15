@@ -628,31 +628,47 @@ swing in ON time moves only 13 kJ of standby (which the extra active energy larg
 and the measured horizon totals differ by 8.9 kJ — 0.22% of the 3.96 MJ the horizon costs. There
 is almost nothing for a scheduler to win, however well it schedules.
 
-A second window (offset 746 h, 6 simulated hours, 240×) sweeps the deadline from 0.5 h to 6 h and
-shows both halves of the law: selection improves, and it buys nothing. ⚠️ **Caveat:** this sweep
-(and the 12 h run cited below) was produced by the pre-fix version of the controller, which
-computed its wake threshold on the off-by-basis carbon mean the repository's own audit
-(`FORMULA_AUDIT.md`, F1) documents; the fix changes *which* windows open. Its energy and selection
-columns are quoted here as measured, and the invariance they show is reproduced post-fix by the
-24 h experiment above.
+A second window (offset 746 h, 6 simulated hours, 240×, λ = 4 tok/s) sweeps the deadline from 0.5 h
+to 6 h. This is the **post-fix** run: the wake threshold is computed on the corrected carbon basis
+(`FORMULA_AUDIT.md`, F1). The basis matters doubly here, because it sets both the threshold and the
+price of the unshiftable floor (c̄ 121.3 → 102.4 gCO₂/kWh; threshold 87.0 → 61.1).
 
-| Config | D | windows | tokens | total energy (J) | J/token | **J/token\*** | wake carbon |
-|---|---|---|---|---|---|---|---|
-| gated, carbon-blind | 6 h | 4 | 86,400 | 993,793 | 11.5022 | 11.5022 | 125.3 |
-| gated, carbon-aware | 0.5 h | 8 | 76,544 | 991,488 | 12.9532 | **11.4756** | **103.1** |
-| gated, carbon-aware | 1 h | 7 | 86,272 | 991,207 | 11.4893 | 11.4723 | 109.6 |
-| gated, carbon-aware | 2 h | 4 | 86,400 | 990,169 | 11.4603 | 11.4603 | 124.0 |
-| gated, carbon-aware | 4 h | 3 | 86,400 | 990,168 | 11.4603 | 11.4603 | 124.5 |
-| gated, carbon-aware | 6 h | 3 | 86,400 | 990,092 | 11.4594 | 11.4594 | 124.5 |
+| Config | D | windows | tokens | completion | total energy (J) | **J/token\*** | **gCO₂/1Mtok\*** | wake carbon |
+|---|---|---|---|---|---|---|---|---|
+| gated, carbon-blind | 6 h | 4 | 86,400 | 100.0% | 989,869 | 11.4568 | 326.50 | 125.3 |
+| gated, carbon-aware | 0.5 h | 8 | 76,288 | 88.3% | 991,215 | 11.4724 | 326.78 | **101.0** |
+| gated, carbon-aware | 1 h | 7 | 86,272 | 99.9% | 991,001 | 11.4699 | 326.84 | 109.6 |
+| gated, carbon-aware | 2 h | 4 | 86,400 | 100.0% | 990,114 | 11.4596 | 326.49 | 124.0 |
+| gated, carbon-aware | 4 h | 3 | 86,400 | 100.0% | 990,044 | 11.4588 | 326.33 | 124.5 |
+| gated, carbon-aware | 6 h | 3 | 86,400 | 100.0% | 990,042 | 11.4588 | 326.32 | 124.5 |
 
-**Total energy consumed over the fixed horizon varies by 0.37%** across a 12× range of deadline
-and a 2.7× range of window counts (990,092 to 993,793 J; 0.14% across the carbon-aware arms
-alone), while the carbon intensity actually selected varies by **17.7%** (103.1 vs 125.3 gCO₂/kWh
-at wake). The selection is real; the payoff is bounded by σ, and σ is 0.39%. Note that the
-D=0.5 h arm's apparent 12.6% penalty per token is a *completion* difference — it serves 11.4%
-fewer tokens and therefore amortizes the same standby over less work — not a cost of flexibility.
-This is check 4 of §6.3 in action on our own data: the total, not the per-token average, is what
-decides.
+`*` normalised to the common 86,400-token target. Standby is paid over the whole horizon however
+many tokens were served, so only the normalised columns are comparable across arms.
+
+**Total energy varies by 0.14%** (11.4568 to 11.4724 J/token) across a 12× range of deadline and a
+2.7× range of window counts, and **total carbon varies by 0.16%** (326.32 to 326.84 gCO₂/1Mtok),
+while the intensity actually selected at wake varies by **24.0%** (101.0 against 125.3 gCO₂/kWh).
+The selection is real; the payoff is bounded by σ. The mechanism is now visible line by line in the
+ledger: as ON time grows from 42.5 s to 95.2 s, the standby ledger *falls* by P_floor·ΔON = 2.4 kJ
+(984,532 → 982,126 J) while the active ledger *rises* by 3.6 kJ (5,512 → 9,089 J). Tightening the
+deadline neither creates nor destroys energy; it moves a few kJ from one line to the other, and the
+1.2 kJ that does not come back is the extra cold starts. The share of horizon energy sitting in the
+active ledger is **0.56% to 0.92%** — the σ = active-energy convention of the table above, not the
+Δe one — which is why a 24% better selection buys 0.16%.
+
+Two caveats belong in the same breath. First, the D = 0.5 h arm serves only **88.3%** of the target,
+so part of its 19.35% selection advantage is work not done; the D = 1 h arm, which completes 99.9%,
+holds a 12.48% advantage. Second, and more importantly, the carbon-aware arm's 101.0 gCO₂/kWh is
+essentially *the horizon mean* (102.4): what selection repairs is the carbon-*blind* policy's
+placement, which sits well above that mean (125.3), not the ambient average. It is not a claim to
+beat the average, and on the third window below it does not.
+
+The pre-fix run of this same configuration opened a different window set (threshold 87.0 rather than
+61.1) and gave a **wider** energy spread, 0.37%, against a **narrower** selection spread, 17.7%
+(103.1 against 125.3). Correcting the basis made selection stronger and the invariance tighter —
+the direction that argues the null is a property of the physics rather than of the bug. Absolute
+carbon is not comparable between the two runs, because the floor's price moved with the basis; the
+invariance is, and it holds under both.
 
 Selection is also unstable. On a third window (offset 1999 h, 12 simulated hours) the
 carbon-aware policy's token-weighted wake intensity was **worse** than the carbon-blind policy's —
@@ -1012,8 +1028,9 @@ accounting trap, together with the four-step calibration that catches it.
 | Context residual (refutes graceful sleep) | `data/results/context_residual_a800.json` |
 | Consolidation | `data/results/consolidation_a800.json` |
 | Flexibility curve | `data/results/flexibility_curve.csv` |
-| Closed loop (24 h, 12 h) and deadline sweep | `data/results/long_*.json`, `closed_loop_a800.json`, `cl_duty_a800.json`, `cl_stz_a800.json`, `deadline_sweep_a800.json` |
+| Closed loop (24 h, 12 h) and deadline sweep | `data/results/long_*.json`, `closed_loop_a800.json`, `cl_duty_a800.json`, `cl_stz_a800.json`, `deadline_sweep_a800.json` (pre-fix basis), `deadline_sweep_fixed.json` (post-fix basis, §5.5) |
 | Load-phase power logs | `casb-real/power_log_load.csv`, `casb-real/measurements_dsa_triton/*/power_log.csv` |
+| Instrument probes (decay, sampling interval, gap trajectory) | `data/results/power_decay.json`, `sampling_rate.json`, `gap_power_a800.json` |
 
 ### A.2 Measurement protocol
 
@@ -1024,6 +1041,17 @@ of a static batch after warm-up. Closed-loop runs use a compressed simulated clo
 standby energy is derived from the horizon, `E_idle = P_floor·(H_sim − ON_real)`, **not** by
 scaling measured standby by the compression factor: compression does not shorten a real cold
 start, so the ON duration must not be scaled.
+
+Two properties of the instrument were measured rather than assumed, because four separate
+measurement errors in this project traced back to them (§4.5.1). **Sampling interval:** the same
+fixed load gives 0.2795, 0.2796, 0.2796 and 0.2813 J/token at 10, 50, 100 and 500 ms — a 0.66%
+spread, smaller than the run-to-run spread at any one setting, so 100 ms is not a bias source. The
+achievable floor is ~20 ms, because one `nvidia-smi` invocation itself costs about that long: the
+"10 ms" row is a 20 ms measurement. **Decay:** after a load ends, card power needs **50 s** to
+come within ±1 W of its asymptote, and the asymptote itself carries a ~1.8 W thermal-history
+dependence (cold 46.22 W against a post-load 48.04 W). Every idle or floor figure in this paper is
+therefore taken after at least 50 s of quiescence, and floor values from different logical states
+(process exited vs. container started) are never averaged together.
 
 ### A.3 Commands
 
@@ -1036,6 +1064,12 @@ python scripts/remote_run.py remote/measure_consolidation.py   /root/autodl-tmp/
 python scripts/remote_run.py remote/measure_coldstart_variants.py /root/autodl-tmp/lever_audit
 python scripts/remote_run.py remote/measure_context_residual.py   /root/autodl-tmp/lever_audit
 python scripts/remote_run.py remote/serve_closed_loop.py       /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/sweep_deadlines.py         /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/sweep_load_regime.py       /root/autodl-tmp/lever_audit   # E1
+python scripts/remote_run.py remote/repeat_and_ci.py           /root/autodl-tmp/lever_audit   # E4
+python scripts/remote_run.py remote/probe_power_decay.py       /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/probe_sampling_rate.py     /root/autodl-tmp/lever_audit
+python scripts/remote_run.py remote/probe_gap_power.py         /root/autodl-tmp/lever_audit   # P3
 python scripts/fetch_audit.py
 
 # Local analysis
@@ -1043,9 +1077,12 @@ python eval/canonical.py             # single source of truth; every number with
 python eval/lever_summary.py         # §5.1
 python eval/flexibility_curve.py     # §5.3
 python eval/consolidation.py         # §5.4
-python eval/shiftability.py          # §5.5 (sigma)
+python eval/shiftability.py          # §5.5 (sigma, both bases)
 python eval/wake_tiers.py            # §5.2 (wake cost by tier)
 python eval/long_horizon_check.py    # §5.5 (live-loop normalised columns)
+python eval/deadline_report.py       # §5.5 (post-fix deadline sweep, normalised columns)
+python eval/sigma_curve.py           # §7.2 (measured sigma(lambda), fig. 3)
+python eval/uncertainty.py           # §4.5 (CIs from the repeats)
 python eval/replay_energy_correct.py # §6.2
 python -m pytest tests/ -q           # accounting, document and consistency guards
 ```
@@ -1055,31 +1092,38 @@ python -m pytest tests/ -q           # accounting, document and consistency guar
 **Measured:** carbon trace; load-phase and idle power in each context state; wake time and
 energy; the lever sweep including precision and prompt/output length; the cold-start phase
 decomposition; context residual power; co-residency idle power, VRAM and throughput; the
-closed-loop service runs and the deadline sweep; the retraction's corrected replay.
+closed-loop service runs and the deadline sweep (in both the pre-fix and post-fix carbon bases);
+the instrument probes — post-load decay time, sampling-interval sensitivity, and the gap-power
+trajectory that explains the two-term model's low-λ residual; the repetition study behind §4.5.1;
+the retraction's corrected replay.
 
 **Modelled from measurements:** arrival process λ; batch-formation delay; the duty-cycle cost
 model; the window-selection optimum c*; the σ of each configuration.
 
 **Not measured:** continuous batching; tail latency under co-residency; consolidated deployments
 beyond K=4; instance-level standby and instance-level cold start; **the host's power draw**;
-any grid other than UK 2024.
+node-level gating saving (E2); the vLLM lever hierarchy (E3); a schedulable power cap (E5, not
+reachable from a container — `nvidia-smi -pl` returns `Insufficient Permissions`); any grid other
+than UK 2024.
 
 **Conditional, not measured:** the σ → 1 scenario in §5.5 and §5.7 (standby = 0 via instance
 release), and the K=8 consolidation row of §5.4.
 
-### A.5 Experiments specified but not run in this version
+### A.5 Experiment status
 
-This revision replaces four claims' worth of extrapolation with four specified experiments. Each
-is written as code in this repository, none has been executed at the time of writing, and each
-carries the acceptance criterion that would decide between the paper's thesis and its refutation.
-Full protocols, cost estimates and reporting requirements are in [`EXPERIMENTS.md`](EXPERIMENTS.md).
+This revision replaced four claims' worth of extrapolation with specified experiments. Two have now
+been executed and their results are in the body of the paper; the remaining three are written as
+code, are **not** executed, and carry the acceptance criterion that would decide between the
+paper's thesis and its refutation. Full protocols, cost estimates and reporting requirements are in
+[`EXPERIMENTS.md`](EXPERIMENTS.md).
 
-| # | Experiment | Code | Decides |
-|---|---|---|---|
-| **E1** | High-λ regime sweep: measure σ(λ) from λ = 4 to the throughput ceiling with a Poisson arrival process, and run a carbon-aware vs carbon-blind policy at both ends | `remote/sweep_load_regime.py`, `eval/sigma_curve.py` | Whether the paper's central negative result is a property of *flexibility in general* or only of the low-utilisation regime it was measured in. Acceptance: total carbon differs by <1% at λ=4 and >5% at λ ≈ λ*; the σ(λ) curve is the paper's headline figure either way. |
-| **E2** | Node-level power and instance release: meter the *host* as well as the GPU (wall meter, IPMI/Redfish, or a two-week gated-vs-always-on A/B read from a provider's carbon report) | `remote/measure_node_power.py`, `eval/node_power_report.py` | The size of §3.5's host correction. Acceptance: node-level gating saving reported with its host term; if the host does not sleep, the paper's 33.7% becomes the 10–25% range of §3.5 and must be restated as such. |
-| **E3** | Lever hierarchy under a real serving stack: vLLM with continuous batching, re-running §5.1 and adding fp8/int8 and KV-cache quantization | `remote/serve_vllm_levers.py`, `eval/vllm_lever_summary.py` | Whether §5.1's hierarchy — and therefore the paper's dismissal of precision as a lever — survives production batching. Acceptance: if any non-batch lever exceeds 20% of Δe under vLLM, §5.1's "no first-order lever outside batch" must be scoped to static batching or withdrawn. |
-| **E4** | Repeatability: n ≥ 5 independent runs per configuration with a single-session idle calibration, reporting confidence intervals | `remote/repeat_and_ci.py`, `eval/uncertainty.py` | The resolution floor of §4.5. Acceptance: replaces §4.5's "not resolvable" rows with measured CIs; any claim whose CI spans zero is reported as a null result. |
+| # | Experiment | Code | Status | Decides |
+|---|---|---|---|---|
+| **E1** | High-λ regime sweep: measure σ(λ) from λ = 4 to the throughput ceiling with a Poisson arrival process, and run a carbon-aware vs carbon-blind policy at both ends | `remote/sweep_load_regime.py`, `eval/sigma_curve.py` | ✅ **ran** (§7.2, fig. 3): σ rises 9.7% → 76.7% as λ goes 2.9 → 6301 tok/s, and the two-term model is exact to ≤ 0.7% for λ ≳ 64 | Whether the paper's central negative result is a property of *flexibility in general* or only of the low-utilisation regime it was measured in. Acceptance: total carbon differs by <1% at λ=4 and >5% at λ ≈ λ*; the σ(λ) curve is the paper's headline figure either way. |
+| **E2** | Node-level power and instance release: meter the *host* as well as the GPU (wall meter, IPMI/Redfish, or a two-week gated-vs-always-on A/B read from a provider's carbon report) | `remote/measure_node_power.py`, `eval/node_power_report.py` | ⏳ not run — no plug or BMC reachable from the container | The size of §3.5's host correction. Acceptance: node-level gating saving reported with its host term; if the host does not sleep, the paper's 33.7% becomes the 10–25% range of §3.5 and must be restated as such. |
+| **E3** | Lever hierarchy under a real serving stack: vLLM with continuous batching, re-running §5.1 and adding fp8/int8 and KV-cache quantization | `remote/serve_vllm_levers.py`, `eval/vllm_lever_summary.py` | ⏳ not run — no vLLM on the instance and insufficient disk for the weights | Whether §5.1's hierarchy — and therefore the paper's dismissal of precision as a lever — survives production batching. Acceptance: if any non-batch lever exceeds 20% of Δe under vLLM, §5.1's "no first-order lever outside batch" must be scoped to static batching or withdrawn. |
+| **E4** | Repeatability: n ≥ 5 independent runs per configuration with a single-session idle calibration, reporting confidence intervals | `remote/repeat_and_ci.py`, `eval/uncertainty.py` | ✅ **ran** (§4.5, §4.5.1): the three headline numbers survive; batch span 75.1× [72.8, 77.4] against the paper's 70.6×; gating saving 32.9% [30.7, 35.1] containing 33.7%; closed−gated +0.04% [0.039%, 0.053%] containing 0.03% | The resolution floor of §4.5. Acceptance: replaces §4.5's "not resolvable" rows with measured CIs; any claim whose CI spans zero is reported as a null result. |
+| **E5** | Is the carbon saving larger under a power cap? Three arms — cgroup-limited, unfettered control, and always-on baseline — at fixed quota | `remote/probe_power_limit.py` | ⏳ not run — `nvidia-smi -pl` returns `Insufficient Permissions` in the container, and the script refuses to fabricate a value | Whether the inequality `(P₁−P_idle)/(P₀−P_idle) < thr₁/thr₀` holds in practice, which decides whether a DCIM power cap *raises* σ or is a throttle in disguise. Specified in `DIRECTIONS.md` §3. |
 
 **Retracted:** CASB's +3.08% headline (§6.1–6.2). An earlier draft also retracted a perplexity
 figure for windowed sparse attention; that result is not about carbon and lives in
