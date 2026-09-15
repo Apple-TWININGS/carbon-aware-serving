@@ -943,6 +943,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "功率要几十秒才回到真正的地板；不给衰变时间就会把热卡读成地板"
                          "（2026-09 事故：地板读成 50.1 W 而会话静置标定是 46.6 W，"
                          "由此推出来的门控节省被压低了 5 个百分点）")
+    ap.add_argument("--unit-cooldown-s", type=float, default=120.0,
+                    help="单元之间的冷却秒数（默认 120 s）。单元内部有 floor-decay，"
+                         "但单元之间若不留间隔，下一个单元的空闲读数会带着上一个单元的热历史"
+                         "（实测 rep2/rep3 读成 77.0/73.4 W 与 50.3/49.5 W，"
+                         "而冷启动的 rep1 是 67.2/46.9 W）")
     ap.add_argument("--sampling-hz", type=float, default=10.0)
     ap.add_argument("--units", default="grid,closed_loop",
                     help="要跑的单元类型：grid（batch 网格 + always-on + gated）"
@@ -1080,7 +1085,19 @@ def main() -> int:
         raise SystemExit(f"标定失败：进程退出地板没有采到任何样本，而闭环单元的待机项"
                          f"要用它。改用 --units grid，或先修好标定。产物：{out}")
 
+    first_unit = True
     for unit in plan:
+        # ⚠️ 单元之间也要冷却。2026-09 第四次踩同一族的坑：**单元内部**已经加了
+        # 进程退出后的 90 s 衰变，但**单元与单元之间**没有间隔——上一个 grid 单元
+        # 刚把卡推到 296 W 并退出，下一个单元的子进程立刻启动，于是它自测的
+        # 服务态空闲与地板仍然偏高（实测 rep2/rep3：77.04/73.39 W 与 50.28/49.52 W，
+        # 而会话静置标定是 66.94/46.61 W；rep1 因为在会话标定刚结束、卡还凉，读到 67.15/46.90）。
+        # 冷却让每个重复都从相近的热状态起步，重复之间才可比。
+        if not first_unit and args.unit_cooldown_s > 0:
+            print(f"    [冷却] 单元之间等 {args.unit_cooldown_s:.0f} s"
+                  f"（避免上一个单元的热历史进入本单元的空闲读数）", flush=True)
+            time.sleep(args.unit_cooldown_s)
+        first_unit = False
         t_start = time.time()
         if unit["kind"] == "grid":
             rows = run_grid_unit(args, unit, cal, carbon_ref, interval_s, session_id)
