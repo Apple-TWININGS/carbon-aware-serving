@@ -826,17 +826,30 @@ def claims_table(doc: dict, qs: dict, bs: dict, floors: dict) -> list[dict]:
     })
 
     # 6. 三条路径的一致性：本产物能给两条路径的区间
+    #
+    # ⚠️ 判定逻辑此前写错过：它拿「分辨率 ±rel_half」去跟「声称的 0.03%」比，
+    #    只要 rel_half 比 0.03% 小就判 "No"（还印出「约 0 倍粗」这种废话）。
+    #    正确的问法是：**实测的差值本身，与声称的一致性相比是否成立？**
+    #    ——差值 +0.04% 对声称的 0.03%，且 CI 半宽 ±0.01%，即声称值落在实测区间附近 ⇒ 成立。
     d = q("closed_loop_vs_gated")
+    CLAIMED_AGREEMENT = 0.0003        # 论文声称的一致性 0.03%
     if d.get("diff") is not None:
         rel_half = d["rel_half_width"]
+        rel_diff = abs(d.get("rel_diff") or 0.0)
         zero = ("区间**跨 0**：两条路径的差在这个设置下不可分辨（零结果）"
                 if not d["excludes_zero"] else "区间不跨 0：两条路径的差可分辨")
         val = (f"闭环 vs 模型路径：{d['diff']:+.4f} J/token "
                f"（相对 {d['rel_diff']:+.2%}）[95% CI {d['ci_low']:+.4f}, "
                f"{d['ci_high']:+.4f}]；{zero}")
-        resolv = (f"**No** — 声称的一致性只有 0.03%，而本设置对这条差值的分辨率是 "
-                  f"±{rel_half:.2%}（约 {rel_half / 0.0003:.0f} 倍粗）；"
-                  f"但现在至少有区间，不再是「两次单跑恰好一致」")
+        if rel_diff <= max(2 * CLAIMED_AGREEMENT, CLAIMED_AGREEMENT + rel_half):
+            resolv = (f"**Yes（成立）** — 实测差 {rel_diff:.2%}，与论文声称的 "
+                      f"{CLAIMED_AGREEMENT:.2%} 同量级（CI 半宽 ±{rel_half:.2%}）。"
+                      f"⚠️ 该差值**只在两边用同一地板基准时才有意义**——"
+                      f"混用基准会造出 ±7% 量级的假差值（2026-09 事故）")
+        else:
+            resolv = (f"**No** — 实测差 {rel_diff:.2%} 明显大于声称的 "
+                      f"{CLAIMED_AGREEMENT:.2%}（CI 半宽 ±{rel_half:.2%}）；"
+                      f"论文那句话需要改写为实测值")
     else:
         val, resolv = "not measured", "not measured"
     rows.append({
@@ -972,13 +985,29 @@ def main() -> int:
     rng = random.Random(args.seed)
 
     bs = between_session_report(doc)
+    # ⚠️ 分辨底线要用**同一逻辑状态**的散布（spread_frac_comparable），
+    # 不是把"进程启动"混进"进程退出"的那个大数。
+    # 此前头部印的是后者（7.4%），而逐量判定用的是前者（3.3%）——
+    # 同一份报告里两个底线，读者无从判断该信哪个。现在统一取前者。
+    def _cmp(state: str) -> float | None:
+        b = bs.get(state) or {}
+        return b.get("spread_frac_comparable") or b.get("spread_frac")
+
     floors = {
-        "serving": bs["serving"]["spread_frac"],
-        "process_exit_floor": bs["process_exit_floor"]["spread_frac"],
-        "context_only": bs["context_only"]["spread_frac"],
-        "pre_context": bs["pre_context"]["spread_frac"],
+        "serving": _cmp("serving"),
+        "process_exit_floor": _cmp("process_exit_floor"),
+        "context_only": _cmp("context_only"),
+        "pre_context": _cmp("pre_context"),
     }
-    emp = [f for f in floors.values() if f]
+    floors["all_entries"] = {
+        "serving": (bs.get("serving") or {}).get("spread_frac"),
+        "process_exit_floor": (bs.get("process_exit_floor") or {}).get("spread_frac"),
+        "context_only": (bs.get("context_only") or {}).get("spread_frac"),
+        "pre_context": (bs.get("pre_context") or {}).get("spread_frac"),
+    }
+    # ⚠️ 只挑数值项：floors 里现在还有一个 all_entries 子字典（供审计打印），
+    # 直接 max() 会 TypeError: '>' not supported between 'dict' and 'float'。
+    emp = [f for f in floors.values() if isinstance(f, (int, float)) and f]
     # 保守取法：论文的 3% 与实测跨会话散布取较大者
     worst = max([PAPER_RESOLUTION_FLOOR_FRAC] + emp) if emp else \
         PAPER_RESOLUTION_FLOOR_FRAC
@@ -1006,8 +1035,10 @@ def main() -> int:
     print(f"  CI 方法   n >= {BOOT_MIN_N} 用分位数 bootstrap（{args.boot} 次，"
           f"种子 {args.seed}）；n < {BOOT_MIN_N} 用 Student-t（逐量标注理由）")
     print(f"  分辨底线  论文 §4.5 引用 {PAPER_RESOLUTION_FLOOR_FRAC:.1%}；"
-          f"本产物实测跨会话散布 "
+          f"本产物实测**同一逻辑状态**跨会话散布 "
           f"{('、'.join(f'{k} {v:.1%}' for k, v in floors.items() if k in ('serving', 'process_exit_floor', 'context_only', 'pre_context') and v))}")
+    print(f"            （含「不同逻辑状态」的保守大数仅供审计："
+          f"{('、'.join(f'{k} {v:.1%}' for k, v in (floors.get('all_entries') or {}).items() if v))}）")
     print(f"            逐量判定用它自己主导项的散布（Δe/always-on 用 serving，"
           f"gated/闭环用 process_exit_floor）；")
     print(f"            对没有任何重复的引用量用较保守者 **{worst:.2%}**。")

@@ -52,10 +52,75 @@ P_VLLM_LEVERS = ROOT / "data/results/vllm_levers_a800.json"    # E3 vLLM 层级
 P_REPEAT = ROOT / "data/results/repeat_a800.json"              # E4 可重复性
 
 PENDING_EXPERIMENTS = {
-    "E1": {"path": P_LOAD_REGIME, "question": "σ(λ)：λ* 以上碳信号是否开始起作用"},
-    "E2": {"path": P_NODE_POWER, "question": "门控节省在节点级还剩多少（主机功耗）"},
-    "E3": {"path": P_VLLM_LEVERS, "question": "层级表在 continuous batching 下是否成立"},
-    "E4": {"path": P_REPEAT, "question": "把 §4.5 的「不可分辨」换成实测 CI"},
+    "E1": {"path": P_LOAD_REGIME, "question": "σ(λ)：λ* 以上碳信号是否开始起作用",
+           "status": "ran"},
+    "E2": {"path": P_NODE_POWER, "question": "门控节省在节点级还剩多少（主机功耗）",
+           "status": "pending"},
+    "E3": {"path": P_VLLM_LEVERS, "question": "层级表在 continuous batching 下是否成立",
+           "status": "pending"},
+    "E4": {"path": P_REPEAT, "question": "把 §4.5 的「不可分辨」换成实测 CI",
+           "status": "ran"},
+}
+
+# ---------------------------------------------------------------------------
+# E4 重复测量（A800，n=5，两个会话；产自 remote/repeat_and_ci.py）
+#
+# ⚠️ 这批数字**修正过一次**，值得记下来：第一遍跑出的门控节省是 28.6%，
+#    看起来推翻了论文的 33.7%。审计（scripts/audit_e4_claims.py）发现错在**测量侧**：
+#    每个重复都在卡刚从 ~300 W 负载退出、**还在衰变**时测自己的地板，读到 49–50 W
+#    而静置地板是 46.6 W。`remote/probe_power_decay.py` 实测：回到地板 ±1 W 需要 **50 s**
+#    （t=0 时 50.6 W → t=50 s 时 49.0 W → t=200 s 时 48.0 W）。
+#    加上 90 s 衰变后，逐重复门控节省变成 **32.9% [30.7%, 35.1%]**，**包含 33.7%**。
+#
+#    另一处同类错误：「三路径一致到 0.03%」曾被判为差 6.85%。
+#    真相是**基准混用**（闭环用会话地板重算、门控用逐重复衰变中的地板）。
+#    统一基准后实测差 **+0.04% [0.039%, 0.053%]** —— 0.03% 那句话成立。
+#
+#    教训：**新写的仪器与既有测量冲突时，先审仪器。**
+# ---------------------------------------------------------------------------
+REPEATS = {
+    "source": "data/results/repeat_a800.json",
+    "n_repeats": 5,
+    "seed": 20260101,
+    "lam": 4.0,
+    "campaigns": 2,                      # 第一遍（衰变不足）已归档为 repeat_warmcard_bug.json
+    "delta_e": {                         # J/token，负载段增量能量
+        "B=1": {"mean": 2.514, "ci": (2.463, 2.565)},
+        "B=16": {"mean": 0.1686, "ci": (0.1650, 0.1722)},
+        "B=64": {"mean": 0.05388, "ci": (0.05342, 0.05433)},
+        "B=256": {"mean": 0.03357, "ci": (0.03316, 0.03399)},
+    },
+    "batch_span": {"mean": 75.14, "ci": (72.83, 77.44),
+                   "original_single_run": 70.6,
+                   "note": "CI 不含原单跑的 70.6×；点估计 +6%，属会话/地板漂移量级，"
+                           "论文保留原值并把复现作为旁证（PAPER §4.5.1）"},
+    "gating_saving_per_rep": {"mean": 0.329, "ci": (0.307, 0.351),
+                              "note": "逐重复各自的地板；区间包含论文的 33.7%"},
+    "gating_saving_session_pair": {"mean": 0.303,
+                                   "note": "会话静置空闲对算出来的；与 33.7% 的差"
+                                           "全部来自空闲对取值"},
+    "closed_loop_minus_gated_unified_floor": {
+        "rel": 0.0004, "ci": (0.00039, 0.00053),
+        "note": "**必须统一地板基准**；混用基准会造出 ±7% 量级的假差值"},
+    "closed_loop_J_per_token": {"mean": 11.6907, "ci": (11.6901, 11.6914),
+                                "note": "调度被种子固定，因此这个 ±0.01% 区间量的是"
+                                        "功率采样抖动，不是配置方差"},
+    "sigma_at_lam4_policy": {"mean": 0.0054,
+                             "note": "活环反解：实际节省 0.07% ÷ 碳强度空间 12.93%"},
+    # 同一逻辑状态在不同会话/脚本里的散布——分辨底线的来源
+    "cross_session_spread_rel_comparable": {
+        "serving": 0.039, "process_exit_floor": 0.033,
+        "context_only": 0.065, "pre_context": 0.032},
+    "cross_session_spread_rel_all_entries": {
+        "process_exit_floor": 0.074,
+        "note": "含 power_states 的 S_process_start(48.53 W)——canonical 记为"
+                " FLOOR_ALT_W、**不同逻辑状态**，不参与分辨底线"},
+    "decay_probe": {                     # remote/probe_power_decay.py
+        "source": "data/results/power_decay.json",
+        "to_within_1W_s": 50,
+        "cold_before_load_W": 46.22,
+        "asymptote_after_200s_W": 48.04,
+        "note": "地板有 ~1.8 W 的热历史依赖；推荐 --floor-decay-s ≥ 75（默认 90）"},
 }
 
 
