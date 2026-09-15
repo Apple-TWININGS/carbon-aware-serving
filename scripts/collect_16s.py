@@ -39,8 +39,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from casb.measurement.power import (  # noqa: E402
     PowerLogger, CALIBRATION_FACTOR, SAMPLE_INTERVAL_MS,
 )
+from casb.measurement.env import (  # noqa: E402
+    collect as collect_env_fingerprint, summarize as summarize_env_fingerprint,
+)
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+# ⚠️ schema 版本从 1.0 升到 1.1：MANIFEST.environment 新增了环境指纹
+# （env_hash / q_hash / state_hash / invariants / state）与同目录的 ENV.json。
+# 按本目录 README 的约定，结构变化必须升版本，消费方才知道要不要重解析。
 
 
 def detect_gpus():
@@ -157,6 +163,15 @@ def main():
         for i, c in enumerate(carbon):
             w.writerow([i * args.interval_ms, round(c, 3), args.carbon_profile])
 
+    # ---- 环境指纹（让"两张同型号卡采到的 CSV"也能比对）----
+    # 为什么必须有：MANIFEST 此前只记 load_type/gpu_indices/hostname/cmdline，
+    # 于是两份 CSV 对不上时无从判断——ECC 开没开、VBIOS 哪一版、GPU 挂在哪个
+    # NUMA node、PCIe 是否掉宽。这些全在指纹里，且**不变量**与**遥测**分开哈希。
+    env_doc = collect_env_fingerprint()
+    with open(os.path.join(out_dir, "ENV.json"), "w", encoding="utf-8") as fh:
+        json.dump(env_doc, fh, indent=1, ensure_ascii=False)
+    print(f"[env] {summarize_env_fingerprint(env_doc).splitlines()[0]}", flush=True)
+
     # ---- MANIFEST.json（完整可复现元数据）----
     powers = [s["power_w"] for s in samples]
     calibrated = [p / CALIBRATION_FACTOR for p in powers]
@@ -184,8 +199,19 @@ def main():
             "gpu_indices": gpu_indices,
             "hostname": os.uname().nodename if hasattr(os, "uname") else "unknown",
             "cmdline": " ".join(sys.argv),
+            # —— 环境指纹（见 casb/measurement/env.py）——
+            "env_hash": env_doc["env_hash"],
+            "q_hash": env_doc["q_hash"],
+            "state_hash": env_doc["state_hash"],
+            "hash_scheme": env_doc["hash_scheme"],
+            "gpu_available": env_doc["gpu_available"],
+            "invariants": env_doc["invariants"],
+            "state": env_doc["state"],
+            "sources": env_doc["sources"],
+            "full_fingerprint": "ENV.json",
         },
-        "files": {"power_log": "power_log.csv", "carbon_trace": "carbon_trace.csv"},
+        "files": {"power_log": "power_log.csv", "carbon_trace": "carbon_trace.csv",
+                  "environment": "ENV.json"},
     }
     with open(os.path.join(out_dir, "MANIFEST.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2)

@@ -66,13 +66,32 @@ with open(os.path.join(OUT, "carbon_trace.csv"), "w", newline="") as fh:
         w.writerow([i * SAMPLE_INTERVAL_MS, round(c, 3), "adversarial_spike"])
 
 powers = [s["power_w"] for s in samples]
+# 环境指纹：与 collect_16s.py 同源同结构，否则这份 fixture 会慢慢偏离真实产物
+# （"复刻逻辑"最怕的就是复刻者自己漂移 —— 那正是本仓库反复栽的那类坑）
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from casb.measurement.env import collect as _collect_env, summarize as _summ_env  # noqa: E402
+
+env_doc = _collect_env()
+with open(os.path.join(OUT, "ENV.json"), "w", encoding="utf-8") as fh:
+    json.dump(env_doc, fh, indent=1, ensure_ascii=False)
+print(f"[env] {_summ_env(env_doc).splitlines()[0]}")
+
 manifest = {
-    "schema_version": "1.0", "duration_s": DURATION, "interval_ms": SAMPLE_INTERVAL_MS,
+    "schema_version": "1.1", "duration_s": DURATION, "interval_ms": SAMPLE_INTERVAL_MS,
     "n_samples": len(samples),
     "sampling_contract": {"interval_ms": 100, "note": "fixed 100ms"},
     "calibration": {"factor": CALIBRATION_FACTOR,
                     "description": "raw/1.023 = measured (+2.3% software overhead)"},
     "carbon": {"profile": "adversarial_spike", "warning": "synthetic; replace for publication"},
+    "environment": {
+        "env_hash": env_doc["env_hash"], "q_hash": env_doc["q_hash"],
+        "state_hash": env_doc["state_hash"], "hash_scheme": env_doc["hash_scheme"],
+        "gpu_available": env_doc["gpu_available"],
+        "invariants": env_doc["invariants"], "state": env_doc["state"],
+        "sources": env_doc["sources"], "full_fingerprint": "ENV.json",
+    },
+    "files": {"power_log": "power_log.csv", "carbon_trace": "carbon_trace.csv",
+              "environment": "ENV.json"},
 }
 with open(os.path.join(OUT, "MANIFEST.json"), "w") as fh:
     json.dump(manifest, fh, indent=2)

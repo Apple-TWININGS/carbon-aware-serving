@@ -38,6 +38,8 @@ def test_e2e_smoke_artifacts_are_tracked():
         "data/measurements/e2e_smoke/power_log.csv",
         "data/measurements/e2e_smoke/carbon_trace.csv",
         "data/measurements/e2e_smoke/MANIFEST.json",
+        # 环境指纹属于「可复现 CSV」的一部分，同样不得被 .gitignore 挡住
+        "data/measurements/e2e_smoke/ENV.json",
     ]
     for f in must_track:
         assert not C._git_check_ignore(f), f"❌ {f} 被 .gitignore 挡住！"

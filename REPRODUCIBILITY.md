@@ -165,3 +165,14 @@ bash scripts/run_casb_full.sh
 ```
 
 > 复现契约：所有采集带 MANIFEST/校准（÷1.023）、100ms/30min 对齐、.gitignore 白名单守护 measurements/carbon 证据。
+>
+> **环境指纹（2026-10 新增）**：每份采集还带 `ENV.json`，并在 `MANIFEST.environment`
+> 里留下 `env_hash` / `q_hash` / `state_hash`（`casb/measurement/env.py`）。
+> 覆盖 ECC 开关、**L2 cache 大小**、GPU 的 **NUMA 挂点**、VBIOS、板号/料号、PDI、
+> Inforom/ECC 对象版本、PCIe 链路、最大时钟、功率上下限、MIG/persistence、
+> CPU 型号与微码、NUMA 切分、driver/CUDA/torch 版本。
+> 理由：**同型号 ≠ 同环境** —— 两张 A800 采的 CSV 对不上时，先比指纹再谈复现；
+> `python -m casb.measurement.env --diff a/ENV.json b/ENV.json` 会逐字段指出差异。
+> （`-q` 全文另走 `q_hash`，但**必须先剔除遥测行**——直接哈希会每次都变，等于没有哈希。）
+> A800 实测真值举例：ECC `Disabled`、L2 **40.0 MiB**（只能从 CUDA 拿，nvidia-smi 给 `N/A`）、
+> GPU 在 **NUMA node 0**（local CPUs `0-27,56-83`）、PCIe **gen4 x16**、SM 108 / CC 8.0。

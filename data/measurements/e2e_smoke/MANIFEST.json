@@ -1,8 +1,122 @@
 {
-  "schema_version": "1.0",
-  "sample_interval_ms": 100,
-  "duration_ms": 500,
-  "calibration_divisor": 1.023,
-  "carbon_alignment": "row_index",
-  "source": "synthetic_minimal_for_gitignore_validation"
+  "schema_version": "1.1",
+  "duration_s": 16,
+  "interval_ms": 100,
+  "n_samples": 160,
+  "sampling_contract": {
+    "interval_ms": 100,
+    "note": "fixed 100ms"
+  },
+  "calibration": {
+    "factor": 1.023,
+    "description": "raw/1.023 = measured (+2.3% software overhead)"
+  },
+  "carbon": {
+    "profile": "adversarial_spike",
+    "warning": "synthetic; replace for publication"
+  },
+  "environment": {
+    "env_hash": "c478e60a7e6419c97f79a7a1fc3630f7014b14bd0791af25b39a3cb486505029",
+    "q_hash": null,
+    "state_hash": "a1030c042232b355fc0a8f233160b808740a2e1124dd99bd0d3b22e404c58b74",
+    "hash_scheme": {
+      "env_hash": "\u4e0d\u53d8\u91cf\u6295\u5f71\u7684 sha256\uff1aquery \u7684\u975e\u9065\u6d4b\u5b57\u6bb5 + -q \u7684\u677f\u7ea7\u6807\u8bc6 + CPU/NUMA \u62d3\u6251 + \u8f6f\u4ef6\u6808\u3002**\u4e24\u5f20\u540c\u578b\u53f7\u5361\u662f\u5426\u540c\u4e00\u53f0\u673a\u5668\uff0c\u770b\u5b83\u3002**",
+      "q_hash": "`nvidia-smi -q` \u5168\u6587\u5254\u9664\u9065\u6d4b\u884c\u540e\u7684 sha256 \u2014\u2014 \u8986\u76d6\u300c\u5168\u5b57\u6bb5\u300d\u7684\u515c\u5e95\uff0cNVIDIA \u65b0\u52a0\u7684\u5b57\u6bb5\u4f1a\u81ea\u52a8\u8fdb\u6765",
+      "state_hash": "\u9065\u6d4b\u90e8\u5206\u7684 sha256\uff1a\u5224\u65ad\u4e24\u6b21\u91c7\u96c6\u662f\u5426\u5904\u4e8e\u540c\u4e00\u72b6\u6001\uff08\u51b7\u5361/\u7a7a\u95f2/\u6ee1\u8f7d\uff09"
+    },
+    "gpu_available": false,
+    "invariants": {
+      "schema_version": "1.0",
+      "gpu": {
+        "index": null,
+        "name": null,
+        "uuid": null,
+        "serial": null,
+        "vbios_version": null,
+        "inforom.img": null,
+        "inforom.oem": null,
+        "pci.bus_id": null,
+        "pci.device_id": null,
+        "pci.sub_device_id": null,
+        "pcie.link.gen.max": null,
+        "pcie.link.width.max": null,
+        "memory.total": null,
+        "clocks.max.sm": null,
+        "clocks.max.mem": null,
+        "clocks.max.graphics": null,
+        "power.default_limit": null,
+        "power.min_limit": null,
+        "power.max_limit": null,
+        "mig.mode.current": null,
+        "mig.mode.pending": null,
+        "persistence_mode": null,
+        "compute_mode": null,
+        "driver_version": null,
+        "accounting.mode": null,
+        "ecc.mode.current": null,
+        "ecc.mode.pending": null,
+        "pci.numa_node": null,
+        "pci.local_cpulist": null,
+        "pci.link_speed": null,
+        "pci.link_width": null,
+        "l2_cache_bytes": null,
+        "l2_cache_source": "\u65e0 GPU",
+        "multi_processor_count": null,
+        "compute_capability": null
+      },
+      "cpu": {
+        "model": null,
+        "sockets": null,
+        "cores_per_socket": null,
+        "threads_per_core": null,
+        "cpu_count": 16,
+        "microcode": null,
+        "numa_nodes": {}
+      },
+      "software": {
+        "python": "3.14.4",
+        "platform": "Windows-11-10.0.26200-SP0",
+        "driver_version": null,
+        "cuda_version": null,
+        "torch": "2.11.0+cpu None",
+        "kernel": "11"
+      }
+    },
+    "state": {
+      "power.draw": null,
+      "power.draw.instant": null,
+      "power.limit": null,
+      "power.management": null,
+      "temperature.gpu": null,
+      "temperature.gpu.tlimit": null,
+      "fan.speed": null,
+      "performance_state": null,
+      "utilization.gpu": null,
+      "utilization.memory": null,
+      "clocks.current.sm": null,
+      "clocks.current.mem": null,
+      "clocks.current.graphics": null,
+      "memory.used": null,
+      "pcie.link.gen.current": null,
+      "pcie.link.width.current": null,
+      "clocks_throttle_reasons.active": null,
+      "clocks_throttle_reasons.hw_thermal_slowdown": null,
+      "retired_pages.pending": null,
+      "remapped_rows.pending": null,
+      "ecc.errors.uncorrected.volatile.total": null,
+      "ecc.errors.uncorrected.aggregate.total": null,
+      "ecc.errors.corrected.volatile.total": null
+    },
+    "sources": {
+      "nvidia-smi": "\u4e0d\u53ef\u7528\uff08rc=None\uff1anot found\uff09",
+      "query_invariants": "\u65e0 GPU",
+      "query_state": "\u65e0 GPU"
+    },
+    "full_fingerprint": "ENV.json"
+  },
+  "files": {
+    "power_log": "power_log.csv",
+    "carbon_trace": "carbon_trace.csv",
+    "environment": "ENV.json"
+  }
 }

@@ -1,0 +1,431 @@
+"""环境指纹的判据测试 —— 全部**不需要 GPU**（注入假 runner）。
+
+守的是什么
+----------
+`casb/measurement/env.py` 要回答一句话：**两份可复现 CSV 是不是同一台机器采的**。
+它成立的前提是三个哈希各司其职：
+
+  · `env_hash` 必须**随身份变**（ECC 开关、L2 大小、NUMA 挂点、VBIOS、板号…）
+    —— 否则"两张同型号卡对不上"时查不出原因，这个工具就没用；
+  · `env_hash` 必须**不随遥测动**（power.draw、温度、当前时钟…）
+    —— 否则每次采集都不一样，哈希等于没有；
+  · `state_hash` 反过来，必须随遥测动 —— 否则没法判断两次采集是否同一状态。
+
+前两条方向相反，必须**双向**都有测试，否则「全过」可能只是规则没生效。
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_env():
+    """按路径加载 casb/measurement/env.py（避免依赖包安装状态）。"""
+    spec = importlib.util.spec_from_file_location(
+        "casb_env_under_test", ROOT / "casb" / "measurement" / "env.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["casb_env_under_test"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ENV = _load_env()
+
+# 一份"真机形状"的假输出：字段名/取值形态照 A800（driver 580.82.07 / CUDA 13.0）抄
+Q_TEXT = """==============NVSMI LOG==============
+
+Timestamp                                 : Tue Sep 15 16:33:32 2026
+Driver Version                            : 580.82.07
+CUDA Version                              : 13.0
+
+Attached GPUs                             : 1
+GPU 00000000:52:00.0
+    Product Name                          : NVIDIA A800 80GB PCIe
+    Product Brand                         : NVIDIA
+    Product Architecture                  : Ampere
+    Persistence Mode                      : Enabled
+    Addressing Mode                       : None
+    MIG Mode
+        Current                           : Disabled
+        Pending                           : Disabled
+    Serial Number                         : 1324222042343
+    GPU UUID                              : GPU-380fc06a-11f5-a50a-1108-5285953856a3
+    GPU PDI                               : 0x260d5a816940152e
+    Minor Number                          : 1
+    VBIOS Version                         : 92.00.A4.00.0D
+    MultiGPU Board                        : No
+    Board ID                              : 0x5200
+    Board Part Number                     : 900-21001-0030-100
+    GPU Part Number                       : 20F5-873-A1
+    Inforom Version
+        Image Version                     : 1001.0235.00.01
+        OEM Object                        : 2.0
+        ECC Object                        : 6.16
+    GSP Firmware Version                  : 580.82.07
+    GPU Recovery Action                   : None
+    ECC Mode
+        Current                           : Disabled
+        Pending                           : Disabled
+    ECC Errors
+        Volatile
+            Single Bit ECC                : N/A
+            Double Bit ECC                : N/A
+        Aggregate
+            Single Bit ECC                : N/A
+            Double Bit ECC                : N/A
+    Temperature
+        GPU Current Temp                  : 41 C
+        GPU T.Limit Temp                  : N/A
+    Power Readings
+        Power Management                  : Supported
+        Power Draw                        : 48.44 W
+        Power Limit                       : 300.00 W
+    Clocks
+        Graphics                          : 210 MHz
+        SM                                : 210 MHz
+        Memory                            : 405 MHz
+    Utilization
+        Gpu                               : 0 %
+    Fan Speed                             : N/A
+    Performance State                     : P0
+"""
+
+# query 通道的字段取值（键=字段名，值=nvidia-smi 原样输出）
+FIELDS: dict[str, str] = {
+    "index": "0", "name": "NVIDIA A800 80GB PCIe",
+    "uuid": "GPU-380fc06a-11f5-a50a-1108-5285953856a3",
+    "serial": "1324222042343", "vbios_version": "92.00.A4.00.0D",
+    "inforom.img": "1001.0235.00.01", "inforom.oem": "2.0",
+    "pci.bus_id": "00000000:52:00.0", "pci.device_id": "0x20F510DE",
+    "pci.sub_device_id": "0x179910DE",
+    "pcie.link.gen.max": "4", "pcie.link.width.max": "16",
+    "memory.total": "81920 MiB", "clocks.max.sm": "1410 MHz",
+    "clocks.max.mem": "1512 MHz", "clocks.max.graphics": "1410 MHz",
+    "power.default_limit": "300.00 W", "power.min_limit": "150.00 W",
+    "power.max_limit": "300.00 W", "mig.mode.current": "Disabled",
+    "mig.mode.pending": "Disabled", "persistence_mode": "Enabled",
+    "compute_mode": "Default", "driver_version": "580.82.07",
+    "accounting.mode": "Disabled", "ecc.mode.current": "Disabled",
+    "ecc.mode.pending": "Disabled",
+    # —— 以下全是**遥测** ——
+    "power.draw": "48.44 W", "power.draw.instant": "48.44 W",
+    "power.limit": "300.00 W", "power.management": "Supported",
+    "temperature.gpu": "41", "temperature.gpu.tlimit": "[N/A]",
+    "fan.speed": "[N/A]", "performance_state": "P0",
+    "utilization.gpu": "0 %", "utilization.memory": "0 %",
+    "clocks.current.sm": "210 MHz", "clocks.current.mem": "405 MHz",
+    "clocks.current.graphics": "210 MHz", "memory.used": "0 MiB",
+    "pcie.link.gen.current": "4", "pcie.link.width.current": "16",
+    "clocks_throttle_reasons.active": "0x0000000000000001",
+    "clocks_throttle_reasons.hw_thermal_slowdown": "Not Active",
+    "retired_pages.pending": "[N/A]", "remapped_rows.pending": "No",
+    "ecc.errors.uncorrected.volatile.total": "[N/A]",
+    "ecc.errors.uncorrected.aggregate.total": "[N/A]",
+    "ecc.errors.corrected.volatile.total": "[N/A]",
+}
+
+LSCPU = """Architecture:        x86_64
+CPU(s):              112
+Model name:          Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz
+Thread(s) per core:  2
+Core(s) per socket:  28
+Socket(s):           2
+NUMA node(s):        2
+NUMA node0 CPU(s):   0-27,56-83
+NUMA node1 CPU(s):   28-55,84-111
+"""
+
+
+class FakeSmi:
+    """假 runner：按命令行内容返回罐装输出；可逐字段覆盖以测灵敏度。"""
+
+    def __init__(self, fields: dict[str, str] | None = None,
+                 q_text: str | None = None, l2: int | None = None,
+                 version_rc: int = 0):
+        self.fields = dict(FIELDS if fields is None else fields)
+        self.q_text = Q_TEXT if q_text is None else q_text
+        self.l2 = 1 << 25 if l2 is None else l2          # 32 MiB
+        self.version_rc = version_rc
+
+    def __call__(self, cmd, **kw):
+        if not isinstance(cmd, (list, tuple)):
+            return None, "", "bad cmd"
+        head = Path(str(cmd[0])).name
+        if head == "nvidia-smi":
+            if "--version" in cmd:
+                return self.version_rc, "nvidia-smi 580.82.07\n", ""
+            if "-q" in cmd:
+                return 0, self.q_text, ""
+            for a in cmd:
+                if str(a).startswith("--query-gpu="):
+                    want = str(a).split("=", 1)[1].split(",")
+                    if all(w in self.fields for w in want):
+                        return 0, ",".join(self.fields[w] for w in want) + "\n", ""
+                    return 1, "", "Field not valid"
+            return 1, "", "unknown"
+        if head.startswith("python") or head.endswith(".exe") or "python" in head:
+            code = " ".join(str(c) for c in cmd[1:])
+            if "get_device_properties" in code:
+                return 0, json.dumps({"l2": self.l2, "sm": 108, "cc": "8.0",
+                                      "total": 80 * 2**30}) + "\n", ""
+            if "torch.__version__" in code:
+                return 0, "2.8.0+cu128 12.8\n", ""
+            return 1, "", "no torch"
+        if head == "lscpu":
+            return 0, LSCPU, ""
+        return None, "", "not found"
+
+
+def _doc(**kw) -> dict:
+    return ENV.collect(FakeSmi(**kw))
+
+
+def _set(doc: dict, section: str, key: str, value) -> None:
+    """改 `invariants[section][key]`。
+
+    ⚠️ `key` 里**可以带点**（如 `ecc.mode.current`）——invariants 是**扁平**的
+    "点分键"字典（照抄 nvidia-smi 的字段名，便于与原输出对照），不是嵌套结构。
+    第一版按点分拆路径，于是 `gpu.ecc.mode.current` 直接 KeyError。
+    """
+    doc["invariants"][section][key] = value
+
+
+# ---------------------------------------------------------------------------
+# 一、确定性
+# ---------------------------------------------------------------------------
+
+def test_same_machine_gives_same_env_hash() -> None:
+    a, b = _doc(), _doc()
+    assert a["env_hash"] == b["env_hash"]
+    assert a["q_hash"] == b["q_hash"]
+    assert a["state_hash"] == b["state_hash"]
+
+
+def test_no_gpu_degrades_without_fabricating() -> None:
+    """没有 nvidia-smi 时必须如实降级：不崩、不编数字、仍给出可用的哈希。"""
+    doc = ENV.collect(FakeSmi(version_rc=127))
+    assert doc["gpu_available"] is False
+    assert doc["q_hash"] is None
+    assert doc["gpu"]["uuid"] is None and doc["gpu"]["serial"] is None
+    assert doc["gpu"]["l2_cache_bytes"] is None
+    assert "不可用" in doc["sources"]["nvidia-smi"]
+    assert len(doc["env_hash"]) == 64          # CPU/软件栈那部分照算
+
+
+# ---------------------------------------------------------------------------
+# 二、遥测**不得**影响 env_hash（方向一）
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("field,val", [
+    ("power.draw", "287.11 W"),
+    ("temperature.gpu", "73"),
+    ("clocks.current.sm", "1410 MHz"),
+    ("utilization.gpu", "99 %"),
+    ("memory.used", "18000 MiB"),
+    ("ecc.errors.corrected.volatile.total", "17"),
+    ("clocks_throttle_reasons.hw_thermal_slowdown", "Active"),
+])
+def test_telemetry_does_not_move_env_hash(field: str, val: str) -> None:
+    base = _doc()
+    changed = _doc(fields={**FIELDS, field: val})
+    assert changed["env_hash"] == base["env_hash"], \
+        f"遥测字段 {field} 动了 env_hash —— 那它每次采集都会变，等于没有"
+    assert changed["state_hash"] != base["state_hash"], \
+        f"遥测字段 {field} 改了但 state_hash 没动 —— 那没法判断两次采集的状态"
+
+
+def test_state_fields_are_not_in_invariants() -> None:
+    """反向保证：遥测字段根本不该出现在 invariants 里。
+
+    否则将来有人把某个遥测字段挪进 INVARIANT_QUERY_FIELDS，上面那条参数化测试
+    会因为「值没变」而恰好通过。
+    """
+    inv_dump = json.dumps(_doc()["invariants"], ensure_ascii=True)
+    for f in ENV.STATE_QUERY_FIELDS:
+        assert f'"' + f + '"' not in inv_dump, f"遥测字段 {f} 出现在了 invariants 里"
+
+
+# ---------------------------------------------------------------------------
+# 三、身份字段**必须**影响 env_hash（方向二 —— 老姚那一刀）
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("dotted,newval,why", [
+    ("ecc.mode.current", "Enabled", "ECC 开关不同 ⇒ 同型号也不是同一台"),
+    ("l2_cache_bytes", 1 << 26, "L2 大小不同"),
+    ("pci.numa_node", 1, "GPU 挂在不同 NUMA node —— 最常见的真因"),
+    ("vbios_version", "92.00.A4.00.0E", "VBIOS 不同"),
+    ("board_id", "0x5300", "板号不同"),
+    ("board_part_number", "900-21001-0040-100", "料号不同"),
+    ("gpu_pdi", "0xdeadbeef", "PDI（单卡唯一）不同"),
+    ("ecc_object", "6.17", "ECC 对象版本不同"),
+    ("inforom_version", "1001.0235.00.02", "Inforom 版本不同"),
+    ("pcie.link.width.max", 8, "链路宽度 x16 vs x8"),
+    ("clocks.max.sm", 1300, "最大 SM 时钟不同"),
+    ("memory.total", 40960, "显存不同"),
+    ("serial", "1324222042999", "序列号不同"),
+    ("mig.mode.current", "Enabled", "MIG 模式不同"),
+])
+def test_identity_change_moves_env_hash(dotted: str, newval, why: str) -> None:
+    base = _doc()
+    other = _doc()
+    _set(other, "gpu", dotted, newval)
+    assert ENV.env_hash(other["invariants"]) != base["env_hash"], (
+        f"gpu.{dotted} 改成 {newval!r} 后 env_hash **没变** —— {why}，"
+        f"而这正是「两张同型号卡对不上」时要靠它查出来的东西")
+
+
+@pytest.mark.parametrize("section,dotted,newval,why", [
+    ("software", "cuda_version", "12.4", "CUDA 不同"),
+    ("software", "driver_version", "580.82.08", "驱动不同"),
+    ("software", "torch", "2.7.0+cu126", "torch 不同"),
+    ("cpu", "microcode", "0xd00038a", "CPU 微码不同"),
+    ("cpu", "numa_nodes", {"node0": {"cpulist": "0-55"}, "node1": {"cpulist": "56-111"}},
+     "NUMA 切分不同"),
+])
+def test_host_identity_change_moves_env_hash(section: str, dotted: str, newval,
+                                            why: str) -> None:
+    base = _doc()
+    other = _doc()
+    _set(other, section, dotted, newval)
+    assert ENV.env_hash(other["invariants"]) != base["env_hash"], \
+        f"{section}.{dotted} 改成 {newval!r} 后 env_hash 没变 —— {why}"
+
+
+def test_gpu_numa_node_is_actually_in_the_hash() -> None:
+    """NUMA 挂点必须在 invariants 里，且**从 sysfs 用归一化后的 BDF 读**。"""
+    doc = _doc()
+    assert "pci.numa_node" in doc["invariants"]["gpu"], "NUMA 挂点没进哈希"
+    assert "pci.local_cpulist" in doc["invariants"]["gpu"]
+
+
+def test_bdf_is_normalized_for_sysfs() -> None:
+    """`00000000:52:00.0` → `0000:52:00.0`；不归一化的话 sysfs 永远找不到。"""
+    assert ENV.normalize_bdf("00000000:52:00.0") == "0000:52:00.0"
+    assert ENV.normalize_bdf("0000:52:00.0") == "0000:52:00.0"
+    assert ENV.normalize_bdf("") == ""
+    # 归一化后才有可能查到 NUMA —— 本机（非 A800）查不到就如实为 None
+    got = ENV._gpu_numa("00000000:52:00.0")
+    assert got["bdf_sysfs"] == "0000:52:00.0"
+
+
+# ---------------------------------------------------------------------------
+# 四、归一化：同一台机器的不同写法必须得到同一个哈希
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("spelling", ["[N/A]", "N/A", "n/a", "", "None", "  [N/A] "])
+def test_null_spellings_normalize_to_the_same_hash(spelling: str) -> None:
+    """同一台机器的**同一个空值**，两条通道写法不同时也必须哈希相同。
+
+    ⚠️ 基线必须是"空值"而不是真值：`--query-gpu` 写 `[N/A]`、`-q` 写 `N/A`、
+    有些字段直接空串。若归一化没做，同一台机器会因通道不同而哈希分家。
+    （第一版拿真值当基线，于是正确地失败了——但那是测试写错，不是归一化错。）
+    """
+    base = _doc(fields={**FIELDS, "vbios_version": "[N/A]"})
+    other = _doc(fields={**FIELDS, "vbios_version": spelling})
+    assert other["env_hash"] == base["env_hash"], \
+        f"`{spelling}` 与 `[N/A]` 没被归一成同一个值"
+    assert other["invariants"]["gpu"]["vbios_version"] is None
+
+
+def test_pure_functions_normalize_scalars() -> None:
+    assert ENV._norm_scalar("300.00 W") == 300
+    assert ENV._norm_scalar("1410 MHz") == 1410
+    assert ENV._norm_scalar("[N/A]") is None
+    assert ENV._norm_scalar("0x20F510DE") == "0x20f510de"      # 统一小写
+    assert ENV._norm_scalar("Ampere") == "Ampere"
+
+
+# ---------------------------------------------------------------------------
+# 五、q_hash：覆盖「全字段」但剔除遥测
+# ---------------------------------------------------------------------------
+
+def test_q_hash_ignores_telemetry_but_keeps_identity() -> None:
+    q2 = Q_TEXT.replace("Power Draw                        : 48.44 W",
+                        "Power Draw                        : 287.11 W") \
+              .replace("GPU Current Temp                  : 41 C",
+                       "GPU Current Temp                  : 73 C") \
+              .replace("SM                                : 210 MHz",
+                       "SM                                : 1410 MHz")
+    assert ENV.q_hash(q2) == ENV.q_hash(Q_TEXT), "遥测改了但 q_hash 变了"
+
+
+def test_q_hash_moves_on_identity_change() -> None:
+    q2 = Q_TEXT.replace("Current                           : Disabled",
+                        "Current                           : Enabled", 1)
+    assert ENV.q_hash(q2) != ENV.q_hash(Q_TEXT), \
+        "ECC Mode 从 Disabled 改成 Enabled，q_hash 必须变"
+
+
+def test_strip_keeps_invariants_and_drops_telemetry() -> None:
+    s = ENV.strip_volatile_q_lines(Q_TEXT)
+    for keep in ("VBIOS Version", "Board Part Number", "Serial Number",
+                 "GPU PDI", "ECC Object", "Inforom Version"):
+        assert keep in s, f"不变量 {keep} 被误删了"
+    for drop in ("Power Draw", "GPU Current Temp", "Fan Speed",
+                 "Performance State", "Timestamp"):
+        assert drop not in s, f"遥测 {drop} 没被剔除，q_hash 会每次都变"
+
+
+def test_q_hash_is_none_without_gpu() -> None:
+    assert _doc(version_rc=127)["q_hash"] is None
+
+
+# ---------------------------------------------------------------------------
+# 六、diff：能指出差在哪个字段
+# ---------------------------------------------------------------------------
+
+def test_diff_points_at_the_differing_field() -> None:
+    a = _doc()
+    b = _doc(fields={**FIELDS, "ecc.mode.current": "Enabled"})
+    _set(b, "gpu", "ecc.mode.current", "Enabled")
+    lines = ENV.diff(a, b)
+    assert any("env_hash 不同" in ln for ln in lines)
+    assert any("ecc.mode.current" in ln and "Enabled" in ln for ln in lines), \
+        f"diff 没指出是哪个字段不同：{lines}"
+    assert "同一环境" in ENV.diff(a, _doc())[0]
+
+
+def test_summarize_runs_and_mentions_the_key_fields() -> None:
+    txt = ENV.summarize(_doc())
+    for token in ("env_hash", "ECC mode", "L2 cache", "NUMA node", "PCIe",
+                  "board", "Xeon"):
+        assert token in txt, f"摘要里缺少 {token}"
+
+
+# ---------------------------------------------------------------------------
+# 七、接线守卫：指纹必须真的进到 MANIFEST（否则模块再好也没用）
+# ---------------------------------------------------------------------------
+
+def test_collect_16s_wires_the_fingerprint_into_the_manifest() -> None:
+    """`collect_16s.py` 必须把指纹写进 MANIFEST 并落 ENV.json。
+
+    这是**接线**守卫（静态），不是行为测试——行为由上面的假 runner 测试覆盖。
+    它拦的是"有一天有人把这几行删了/重构掉了"，那会让本工具静默失效。
+    """
+    src = (ROOT / "scripts" / "collect_16s.py").read_text(encoding="utf-8")
+    assert "from casb.measurement.env import" in src, "不 import 指纹模块了"
+    for key in ('"env_hash"', '"q_hash"', '"state_hash"',
+                '"invariants"', '"state"', '"full_fingerprint"'):
+        assert key in src, f"MANIFEST 的 environment 里少了 {key}"
+    assert '"ENV.json"' in src, "没有写出 ENV.json（原始 dump 就没地方放了）"
+    assert 'SCHEMA_VERSION = "1.1"' in src, (
+        "MANIFEST 结构变了（新增 environment 字段与 ENV.json）必须升 schema_version，"
+        "否则消费方不知道要不要重解析")
+
+
+def test_e2e_smoke_fixture_stays_in_sync() -> None:
+    """复刻 fixture 的那个脚本也必须带指纹且 schema 一致。
+
+    `scripts/_e2e_smoke.py` 自称"复刻 collect_16s 逻辑"——复刻者漂移正是本仓库
+    反复栽过的坑（文档/数字跟着旧常量走）。所以它的 schema 必须与真产物一致。
+    """
+    src = (ROOT / "scripts" / "_e2e_smoke.py").read_text(encoding="utf-8")
+    assert '"schema_version": "1.1"' in src, "fixture 的 schema 又落后于真产物了"
+    assert "casb.measurement.env" in src and '"ENV.json"' in src, \
+        "fixture 没有环境指纹，会与真产物结构不一致"
