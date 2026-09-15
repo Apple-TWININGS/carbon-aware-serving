@@ -717,7 +717,7 @@ def run_policy(args, policy: str, lam: float, compression: float,
     e_total = e_idle = 0.0
     active_s = 0.0
     carbon_raw = 0.0
-    for (ta, pa, _ma), (tb, pb, _mb) in zip(rows, rows[1:]):
+    for (ta, pa, *_a), (tb, pb, *_b) in zip(rows, rows[1:]):
         dt = tb - ta
         if dt <= 0:
             continue
@@ -738,7 +738,7 @@ def run_policy(args, policy: str, lam: float, compression: float,
     e_idle_sim = p_floor_W * max(horizon_s - on_real_s, 0.0)
     e_sim = e_active + e_idle_sim
     carbon_active = 0.0
-    for (ta, pa, _ma), (tb, pb, _mb) in zip(rows, rows[1:]):
+    for (ta, pa, *_a), (tb, pb, *_b) in zip(rows, rows[1:]):
         dt = tb - ta
         if dt <= 0:
             continue
@@ -1195,10 +1195,19 @@ def main(argv: list[str] | None = None) -> int:
     rows: list[dict] = []
 
     # [1] 地板探针：此刻还没有任何进程建立 CUDA 上下文
-    print("\n[地板] 无 CUDA 上下文静置", flush=True)
+    #
+    # ⚠️ 但"没有上下文"不等于"卡是凉的"。2026-09 第三次踩到同一个坑：
+    # 上一次实验刚被中止，卡还在衰变（实测 55.5 W），于是首测地板读成 **53.63 W**
+    # （真实 ~46–48 W）。这个值会进策略账目（待机项 = P_floor × 视界），
+    # 直接把 λ=4 策略对照的每 token 能量抬上去。
+    # 因此**开跑前先等一次衰变**——与进程退出后的地板口径完全一致。
+    print(f"\n[地板] 开始前先等 {args.floor_decay_s:.0f} s 衰变"
+          f"（卡可能刚被上一次实验用过）", flush=True)
+    time.sleep(args.floor_decay_s)
+    print("[地板] 无 CUDA 上下文静置", flush=True)
     floor_pre = _idle_window(sampler, args.idle_seconds)
-    print(f"       中位 {floor_pre['median_W']:.2f} W（n={floor_pre['n']}）",
-          flush=True)
+    print(f"       中位 {floor_pre['median_W']:.2f} W（n={floor_pre['n']}，"
+          f"min {floor_pre.get('min_W', float('nan')):.2f} W）", flush=True)
 
     # [2] 常驻 worker：服务态空闲 → 上限 → 负载点
     print("\n[常驻 worker] 加载模型…", flush=True)
