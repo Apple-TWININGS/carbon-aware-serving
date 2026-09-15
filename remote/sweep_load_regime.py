@@ -1186,10 +1186,15 @@ def main(argv: list[str] | None = None) -> int:
         worker.gen(args.max_batch)
     print("[常驻 worker] 预热完成", flush=True)
 
+    # ⚠️ 必须先衰变再测服务态空闲。预热本身就是重负载，卡还热着；
+    # 直接开窗会把 71 W 读成"服务态空闲"（真实约 67 W），
+    # 于是 Δe=(P_active−P_idle)/thr 被系统性低估（B=256 约 −1.8%，B=1 约 −3%）。
+    # remote/probe_power_decay.py 实测：重负载后进入 ±1 W 需要约 50 s。
+    time.sleep(args.floor_decay_s)
     p_idle_meas = _idle_window(sampler, args.idle_seconds)
     p_idle = p_idle_meas["median_W"]
     print(f"[服务态空闲] 中位 {p_idle:.2f} W（均值 {p_idle_meas['mean_W']:.2f}，"
-          f"n={p_idle_meas['n']}）", flush=True)
+          f"n={p_idle_meas['n']}，预热后已衰变 {args.floor_decay_s:.0f} s）", flush=True)
     rows.append({"kind": "idle_serving", "p_idle_W": p_idle,
                  "mean_W": p_idle_meas["mean_W"], "n": p_idle_meas["n"],
                  "seconds": args.idle_seconds})
