@@ -27,10 +27,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 P3 = ROOT / "data/results/gap_power_a800.json"
 P4 = ROOT / "data/results/thermal_bias.json"
+P4_TRACE = ROOT / "data/results/thermal_bias_trace.json"
 E1 = ROOT / "data/results/load_regime_a800.json"
 
 FLAT_MIN_N = 5          # 判定"平不平"时每格至少要几个样本
 FLAT_TAU_S = 2.0        # 从 τ≥2 s 开始看（前面是快弛豫）
+STEADY_TAU_S = 5.0      # 拆分"稳态电平"时从 τ≥5 s 起算
 
 
 def _num(x) -> float:
@@ -115,14 +117,77 @@ def section_p3(doc: dict) -> None:
           "分开它们需要 P4（固定 λ，只变温度）。")
 
 
-def section_p4(doc: dict | None) -> None:
+def steady_level(arm: dict, tau_min: float = STEADY_TAU_S,
+                 min_n: int = FLAT_MIN_N) -> float:
+    """叠加历元曲线在 τ≥tau_min 之后的平均电平（W）——即"稳态准空闲电平"。
+
+    这是把「卡温」与「重负载余衰变」分开的关键量：两臂在**同一个 τ** 上的电平之差
+    只含卡温（突发早已结束、余衰变也早已衰减掉），而**首个间隙**的偏移则两者都有。
+    """
+    sp = arm.get("superposed") or {}
+    vals = [p for t, p, n in zip(sp.get("tau_s", []), sp.get("p_mean_W", []),
+                                 sp.get("n_in_bin", []))
+            if p is not None and n >= min_n and t >= tau_min]
+    return statistics.fmean(vals) if vals else float("nan")
+
+
+def section_p4_split(doc: dict | None) -> None:
+    """把热臂的偏移拆成「快弛豫 / 卡温 / 重负载余衰变」三份（需要带轨迹的产物）。"""
+    if doc is None:
+        return
+    arms = doc.get("arms", {})
+    cold, hot = arms.get("cold"), arms.get("hot")
+    if not (cold and hot):
+        return
+    sc = [steady_level(a) for a in (cold, hot)]
+    if not all(v == v for v in sc):
+        return
+    gaps_c = cold.get("gap_scatter") or []
+    gaps_h = hot.get("gap_scatter") or []
+    print("\n[拆分] 热臂那 +%0.2f W 的偏移由什么构成（用逐间隙 + 叠加历元）"
+          % _num(hot.get("p_sub_excess_W")))
+    print(f"  {'成分':<28}{'幅度':>10}  证据")
+    print("  " + "-" * 74)
+    if gaps_c and gaps_h:
+        first = gaps_h[0]["excess_W"] - gaps_c[0]["excess_W"]
+        rest_h = [g["excess_W"] for g in gaps_h[1:]]
+        rest_c = [g["excess_W"] for g in gaps_c[1:]]
+        rest = (statistics.fmean(rest_h) - statistics.fmean(rest_c)
+                if rest_h and rest_c else float("nan"))
+        decay = first - rest if first == first and rest == rest else float("nan")
+        print(f"  {'卡温（稳态电平抬高）':<28}{sc[1] - sc[0]:>+9.2f} W  "
+              f"同一 τ≥{STEADY_TAU_S:g}s 的平线之差：热 {sc[1]:.2f} vs 冷 {sc[0]:.2f} W")
+        print(f"  {'重负载后的余衰变':<28}{decay:>+9.2f} W  "
+              f"仅第一个间隙：热 {gaps_h[0]['excess_W']:+.2f} → 后续 "
+              f"{statistics.fmean(rest_h):+.2f} W（差 {decay:+.2f} W，第二个间隙即消失）")
+        share = (sc[1] - sc[0]) / (sc[1] - sc[0] + max(decay, 0.0)) if decay == decay else float("nan")
+        print(f"  {'⇒ 卡温占比':<28}{share:>9.0%}  "
+              f"「P_idle 必须同状态测」是主因；「等久一点」只修得了小的那一半")
+    print(f"  两臂的臂后静置读数：冷 {_num(cold.get('post_idle_W')):.2f} W vs "
+          f"热 {_num(hot.get('post_idle_W')):.2f} W（相差 "
+          f"{_num(hot.get('post_idle_W')) - _num(cold.get('post_idle_W')):+.2f} W）")
+    print("  ⚠️ 快弛豫（突发结束 <1 s 内回落）两臂都有，τ=0 格高于平线："
+          f"冷 {_first_bin(cold):.2f} W / 热 {_first_bin(hot):.2f} W —— 它是两种状态共有的，"
+          "不构成两臂差异。")
+
+
+def _first_bin(arm: dict) -> float:
+    sp = arm.get("superposed") or {}
+    for p, n in zip(sp.get("p_mean_W", []), sp.get("n_in_bin", [])):
+        if p is not None and n >= 3:
+            return p
+    return float("nan")
+
+
+def section_p4(doc: dict | None, path: Path | None = None) -> None:
     print("\n" + "=" * 104)
     print("P4 判决实验 —— 同一个 λ 点，冷臂 vs 热臂（热臂复刻 E1 协议：重负载 + 20 s 冷却）")
     print("=" * 104)
     if doc is None:
         print(f"产物不存在：{P4.relative_to(ROOT)}（P4 未跑或未取回）——**不猜**")
         return
-    print(f"产物      {P4.relative_to(ROOT)}   （{doc.get('started_utc', '?')[:19]}）")
+    label = (path or P4).relative_to(ROOT)
+    print(f"产物      {label}   （{doc.get('started_utc', '?')[:19]}）")
     print(f"地板      {_num(doc.get('p_floor_W')):.2f} W"
           f"（退出后 {_num(doc.get('p_floor_after_W')):.2f} W）")
     print(f"P_idle    会话开头 {_num(doc.get('p_idle_ref_W')):.2f} W"
@@ -156,14 +221,22 @@ def section_p4(doc: dict | None) -> None:
         ref_hot = _num(hot["model_variants"].get("session_start", {}).get("model_err"))
         own_hot = _num(hot["model_variants"].get("same_state", {}).get("model_err"))
         ref_cold = _num(cold["model_variants"].get("session_start", {}).get("model_err"))
-        print(f"\n[判决] 冷臂@{'会话开头':>4} {100 * ref_cold:+.2f}%；"
+        print(f"\n[判决] 冷臂@会话开头 {100 * ref_cold:+.2f}%；"
               f"热臂@会话开头 {100 * ref_hot:+.2f}%；热臂@同状态 {100 * own_hot:+.2f}%")
-        if ref_hot == ref_hot and own_hot == own_hot and abs(ref_hot) > 3 * abs(own_hot):
-            print("  ⇒ 热臂在「会话开头 P_idle」下显著偏高、换同状态读数就消掉：")
-            print("     低 λ 的账目误差是**协议产物**（用了别处的 P_idle），不是两项式的缺陷。")
+        # ⚠️ 判据本身要写对。第一版写的是「热臂@会话开头 > 3× 热臂@同状态就判定协议产物」，
+        # 那是**错的**：事后同状态读数（臂后 20–40 s）并不是有效对照——电平还在弛豫，
+        # 它天然会消掉一部分，于是既不能证否也不能证实。正确的对照是**在场**测到的稳态电平。
+        if ref_hot == ref_hot and abs(ref_hot) > 3 * abs(ref_cold):
+            print("  ⇒ 热状态错配**成立**：同一个 λ 点，热臂的误差是冷臂的 "
+                  f"{abs(ref_hot) / max(abs(ref_cold), 1e-9):.0f} 倍。")
+            print("     这复现了 E1 那个低 λ 残差的量级与方向 ⇒ 它是**结账用的 P_idle "
+                  "与负载点实际热状态不一致**造成的，不是两项式的缺陷。")
         else:
-            print("  ⇒ 未复现「热臂@会话开头 ≫ 热臂@同状态」⇒ **P3 的解释被证否**，"
-                  "低 λ 残差另有来源，须另找。")
+            print("  ⇒ 未复现热/冷差异 ⇒ P3 的解释被证否，低 λ 残差另有来源，须另找。")
+        if own_hot == own_hot and abs(own_hot) > 3 * abs(ref_cold):
+            print(f"  ⚠️ 但「事后同状态读数」**不能修好它**（{100 * ref_hot:+.2f}% → "
+                  f"{100 * own_hot:+.2f}%）：电平仍在弛豫，20–40 s 后再测已经掉了几瓦。"
+                  "正确的做法是**在场**测同状态空闲，而不是事后补测（见下 [拆分]）。")
         print(f"  两臂温差 {_num(hot.get('temp_C_median')) - _num(cold.get('temp_C_median')):+.1f} °C；"
               f"偏移差 {_num(hot.get('p_sub_excess_W')) - _num(cold.get('p_sub_excess_W')):+.2f} W")
 
@@ -218,7 +291,13 @@ def main() -> int:
         raise SystemExit(f"P3 产物不存在：{p3_path}\n（先跑 remote/probe_gap_power.py "
                          f"--mode gaps 并取回；本脚本**不编数字**）")
     section_p3(doc3)
-    section_p4(load(P4))
+    # 优先用带轨迹的那一版（P4 加强版），它才够拆「卡温 vs 余衰变」
+    p4_trace = load(P4_TRACE)
+    if p4_trace is not None:
+        section_p4(p4_trace, P4_TRACE)
+    else:
+        section_p4(load(P4), P4)
+    section_p4_split(p4_trace)
     section_e1(load(E1))
     print("\n⚠️ 三个探针都只测 GPU 卡功率；主机功耗未测（E2 的题目）。")
     return 0

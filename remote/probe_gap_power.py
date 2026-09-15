@@ -739,7 +739,164 @@ def run_thermal(args, worker: PersistentWorker, sampler: Sampler,
     return out
 
 
+def _smi_row(query: str) -> dict | None:
+    """读一行 nvidia-smi 查询；读不到就返回 None（**不编**）。"""
+    try:
+        out = subprocess.run(["nvidia-smi", f"--query-gpu={query}",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5).stdout
+        line = out.strip().splitlines()[0]
+        keys = [k.strip() for k in query.split(",")]
+        vals = [v.strip() for v in line.split(",")]
+        return dict(zip(keys, vals))
+    except Exception:
+        return None
+
+
+def _compute_apps() -> list[str]:
+    """当前占用 GPU 的进程（用来证明"地板"确实是无进程状态）。"""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory",
+                              "--format=csv,noheader"], capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+    except Exception:
+        return []
+    return [ln for ln in out.splitlines() if ln.strip()]
+
+
+def run_recovery(args, worker: PersistentWorker, sampler: Sampler,
+                 p_floor_cold_W: float, p_idle_ref_W: float) -> dict:
+    """P5：重负载之后，"地板"到底还回不回得去？
+
+    动机（P4 顺带发现、两次独立复现）
+    --------------------------------
+    P4 两轮跑完，`p_floor_after_W` 分别是 **68.33 W 与 73.08 W**，而同一个会话开头测的冷地板
+    是 **46.12 W** —— 差 +22…+27 W（+48%…+59%）。这远大于 P1 测到的「~1.8 W 热历史依赖」，
+    因为 P1 的探针从一次**浅负载**（50.62 W）开始衰减，从来没把卡烧热过。
+
+    这件事直接顶到论文的门控数字上：**33.7% 是拿冷地板（45.67/46.62 W）算出来的**。
+    如果一台**持续服务**过的机器退出进程后只能回到 70 W，那么门控的真实收益会明显小于 33.7%。
+
+    本模式要回答三件事（不给结论，只给曲线）：
+      1. 重负载后、**进程还活着**的服务态空闲，多久回到会话开头的 P_idle？
+      2. 进程退出后的地板，多久回到冷地板？**回得去吗？**
+      3. 期间 SM/内存时钟与温度各是什么（用来区分「热」与「时钟状态」），
+         并逐次记录 `--query-compute-apps` 以证明确实是**无进程**状态。
+    """
+    print(f"\n[P5] 重负载臂 {args.heavy_seconds:.0f} s（批={args.max_batch} 请求）", flush=True)
+    tokens = calls = 0
+    t0 = time.time()
+    while time.time() - t0 < args.heavy_seconds:
+        got, _el = worker.gen(args.max_batch)
+        tokens += got
+        calls += 1
+    t1 = time.time()
+    heavy = {"kind": "heavy", "calls": calls, "tokens_served": tokens,
+             **load_ledger(sampler.samples, t0, t1, p_idle_ref_W, tokens)}
+    print(f"      {_num_or_nan(heavy.get('tok_per_s')):.0f} tok/s  "
+          f"P_active {_num_or_nan(heavy.get('p_active_W')):.2f} W  "
+          f"温度 {_num_or_nan(heavy.get('temp_C_median')):.1f} C", flush=True)
+
+    serving_track, floor_track = [], []
+    gpu_q = "power.draw,temperature.gpu,clocks.sm,clocks.mem,memory.used"
+
+    def _track(dst: list[dict], tag: str, seconds: float) -> None:
+        print(f"      跟踪{tag} {seconds:.0f} s（每 {args.recovery_interval_s:g} s 一点）",
+              flush=True)
+        t_end = time.time() + seconds
+        while time.time() < t_end:
+            row = _smi_row(gpu_q) or {}
+            dst.append({"t_rel_s": round(time.time() - t_end + seconds, 1),
+                        "tag": tag, **row})
+            time.sleep(args.recovery_interval_s)
+
+    # ① 进程活着：服务态空闲的回落
+    _track(serving_track, "serving(进程活着)", args.serving_recovery_s)
+    # ② 进程退出：地板的回落
+    worker.quit()
+    print("      worker 已退出（CUDA 上下文销毁）", flush=True)
+    apps_before = _compute_apps()
+    _track(floor_track, "floor(进程已退出)", args.floor_recovery_s)
+    apps_after = _compute_apps()
+
+    def _summary(track: list[dict], tag: str) -> dict:
+        ws = [_f(r.get("power.draw")) for r in track]
+        ws = [w for w in ws if w == w]
+        ts = [_f(r.get("temperature.gpu")) for r in track]
+        ts = [t for t in ts if t == t]
+        if not ws:
+            return {"tag": tag, "n": 0}
+        k = max(1, len(ws) // 4)
+        return {"tag": tag, "n": len(ws),
+                "first_quarter_mean_W": statistics.fmean(ws[:k]),
+                "last_quarter_mean_W": statistics.fmean(ws[-k:]),
+                "min_W": min(ws), "max_W": max(ws),
+                "first_quarter_temp_C": (statistics.fmean(ts[:k]) if ts else None),
+                "last_quarter_temp_C": (statistics.fmean(ts[-k:]) if ts else None),
+                "clocks_sm_first": track[0].get("clocks.sm"),
+                "clocks_sm_last": track[-1].get("clocks.sm"),
+                "clocks_mem_first": track[0].get("clocks.mem"),
+                "clocks_mem_last": track[-1].get("clocks.mem")}
+
+    out = {
+        "mode": "recovery",
+        "purpose": ("重负载之后服务态空闲与无进程地板各自多久回落、是否回得到冷值；"
+                    "并记录温度/时钟/占用进程以区分「热」与「时钟状态」"),
+        "model": args.model, "backend": args.backend, "gpu": _gpu_list(),
+        "p_floor_cold_W": p_floor_cold_W, "p_idle_ref_W": p_idle_ref_W,
+        "heavy": heavy,
+        "serving_recovery_s": args.serving_recovery_s,
+        "floor_recovery_s": args.floor_recovery_s,
+        "recovery_interval_s": args.recovery_interval_s,
+        "serving_track": serving_track, "floor_track": floor_track,
+        "serving_summary": _summary(serving_track, "serving"),
+        "floor_summary": _summary(floor_track, "floor"),
+        "compute_apps_during_cold_floor": [],
+        "compute_apps_at_floor_start": apps_before,
+        "compute_apps_at_floor_end": apps_after,
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "note": ("地板若回不到冷值，则论文用冷地板算出的门控节省是被高估的"
+                 "（只测 GPU 卡功率的边界依旧成立）"),
+    }
+    return out
+
+
+def _f(x) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def _num_or_nan(x) -> float:
+    return x if _isnum(x) else float("nan")
+
+
 def do_dry_run(args, lambdas: list[float]) -> int:
+    if args.mode == "recovery":
+        cost = (2 * args.floor_decay_s + 2 * args.idle_seconds + args.worker_warmup_s
+                + args.serving_settle_s + args.heavy_seconds
+                + args.serving_recovery_s + args.floor_recovery_s + 90)
+        print("=" * 90)
+        print("计划（P5 地板回落；--dry-run：不做任何 GPU 工作、不写产物）")
+        print("=" * 90)
+        print(f"  模型      {args.model}")
+        print(f"  模块      可导入: "
+              + ", ".join(f"{n}={'有' if find_spec(n) else '无'}"
+                          for n in ("torch", "transformers", "vllm")))
+        print(f"  GPU       {_gpu_list() or '查不到（dry-run 不影响）'}")
+        print(f"  阶段      ①静置 {args.floor_decay_s:.0f}s→**冷地板**  ②worker 起→服务态空闲读数")
+        print(f"            ③**重负载臂** {args.heavy_seconds:.0f}s（满批 {args.max_batch} 请求背靠背）")
+        print(f"            ④跟踪**服务态空闲** {args.serving_recovery_s:.0f}s"
+              f"（进程活着）")
+        print(f"            ⑤worker 退出 → 跟踪**地板** {args.floor_recovery_s:.0f}s")
+        print(f"  采样      每 {args.recovery_interval_s:g} s 记 power/温度/SM 时钟/显存时钟/显存占用")
+        print(f"            另在跟踪前后各查一次 --query-compute-apps（证明是**无进程**状态）")
+        print(f"  成本预估  ≈ {cost / 60:.0f} min（含模型加载 ~90 s）")
+        print("\n  要回答：重负载后地板回不回得到冷值？回不到的话，"
+              "论文用冷地板算的 33.7% 门控节省就是**被高估的**。")
+        print("  只测 GPU；主机功耗未测（E2 的题目）。")
+        return 0
     if args.mode == "thermal":
         cost = (2 * args.floor_decay_s + 3 * args.idle_seconds
                 + args.worker_warmup_s + args.serving_settle_s
@@ -815,8 +972,13 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--worker", action="store_true")
     ap.add_argument("--n-req", type=int, default=0)
-    ap.add_argument("--mode", default="gaps", choices=["gaps", "thermal"],
-                    help="gaps=P3 间隙轨迹；thermal=P4 冷/热臂判决实验")
+    ap.add_argument("--mode", default="gaps", choices=["gaps", "thermal", "recovery"],
+                    help="gaps=P3 间隙轨迹；thermal=P4 冷/热臂判决；recovery=P5 地板回落")
+    ap.add_argument("--serving-recovery-s", type=float, default=120.0,
+                    help="recovery 模式：重负载后、进程活着时的跟踪时长")
+    ap.add_argument("--floor-recovery-s", type=float, default=420.0,
+                    help="recovery 模式：进程退出后的跟踪时长")
+    ap.add_argument("--recovery-interval-s", type=float, default=5.0)
     ap.add_argument("--arm-lambda", type=float, default=4.0,
                     help="thermal 模式被判定的那个 λ（仓库工作点）")
     ap.add_argument("--heavy-seconds", type=float, default=180.0)
@@ -865,9 +1027,11 @@ def main() -> int:
 
     sampler = Sampler(args.sampling_interval, args.gpu)
     sampler.start()
+    _banner = {"gaps": "P3 间隙功率轨迹探针",
+               "thermal": "P4 冷/热臂判决实验（同一个 λ 点，冷卡 vs 热卡）",
+               "recovery": "P5 地板回落：重负载之后还回不回得去？"}[args.mode]
     print("=" * 84)
-    print("P3 间隙功率轨迹探针" if args.mode == "gaps"
-          else "P4 冷/热臂判决实验（同一个 λ 点，冷卡 vs 热卡）")
+    print(_banner)
     print("=" * 84)
     print(f"  GPU: {_gpu_list()}")
     print(f"  跑前静置 {args.floor_decay_s:.0f} s（清掉上一轮的热历史）", flush=True)
@@ -941,6 +1105,45 @@ def main() -> int:
                   f"{100 * v_own.get('model_err', float('nan')):>8.2f}%")
         print("\n  判据：热臂在「会话开头 P_idle」下复现 E1 的残差（≈+7%），而换成本臂"
               "结束后的同状态读数就把残差消掉 ⇒ 那是**协议产物**，不是两项式的缺陷。")
+        return 0
+
+    if args.mode == "recovery":
+        doc = run_recovery(args, worker, sampler, p_floor_W, p_idle_W)
+        doc["floor_probe"] = probe
+        doc["serving_idle_probe"] = serving
+        doc["serving_idle_early_probe"] = serving_early
+        outp = Path(args.out)
+        outp.parent.mkdir(parents=True, exist_ok=True)
+        outp.write_text(json.dumps(doc, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+        print(f"\n[写出] {outp}")
+        print("\n" + "=" * 96)
+        print("P5 地板回落：重负载之后还回不回得去？")
+        print("=" * 96)
+        print(f"  冷地板（会话开头，静置后）      {p_floor_cold_W:.2f} W")
+        print(f"  会话开头服务态空闲 P_idle       {p_idle_ref_W:.2f} W")
+        for tag, key in (("进程活着（服务态空闲）", "serving_summary"),
+                         ("进程已退出（地板）", "floor_summary")):
+            s = doc[key]
+            if not s.get("n"):
+                print(f"  {tag:<28}无数据")
+                continue
+            print(f"  {tag:<28}前 1/4 均值 {s['first_quarter_mean_W']:7.2f} W → "
+                  f"后 1/4 均值 {s['last_quarter_mean_W']:7.2f} W "
+                  f"（min {s['min_W']:.2f} / max {s['max_W']:.2f}，n={s['n']}）")
+            print(f"  {'':<28}温度 {s['first_quarter_temp_C']:.1f} → "
+                  f"{s['last_quarter_temp_C']:.1f} C；"
+                  f"SM 时钟 {s['clocks_sm_first']} → {s['clocks_sm_last']}；"
+                  f"显存时钟 {s['clocks_mem_first']} → {s['clocks_mem_last']}")
+        print(f"\n  跟踪期内的占用进程（证明是**无进程**状态）："
+              f"开始 {doc['compute_apps_at_floor_start'] or '空'} / "
+              f"结束 {doc['compute_apps_at_floor_end'] or '空'}")
+        f_last = doc["floor_summary"].get("last_quarter_mean_W")
+        if f_last == f_last:
+            print(f"  ⇒ 地板比冷值高 **{f_last - p_floor_cold_W:+.2f} W**"
+                  f"（{100 * (f_last / p_floor_cold_W - 1):+.1f}%）"
+                  + ("：**没回到冷值**——用冷地板算的门控节省是被高估的"
+                     if f_last > p_floor_cold_W * 1.15 else "：基本回到冷值"))
         return 0
 
     rows: list[dict] = []
