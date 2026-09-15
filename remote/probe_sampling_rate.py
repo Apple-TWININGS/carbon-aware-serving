@@ -102,7 +102,12 @@ def _stats(samples, t0: float, t1: float, margin: float = 0.5) -> dict:
     e = 0.0
     for (ta, pa), (tb, pb) in zip(win, win[1:]):
         e += 0.5 * (pa + pb) * (tb - ta)
-    dt = [tb - ta for (_ta, _pa), (tb, _pb) in zip(win, win[1:])]
+    # ⚠️ 这里必须用**解包出来的** ta，不能写成 `tb - ta` 而让 ta 指向上一个 for 循环
+    # 泄漏出来的那个变量（Python 的循环变量会泄漏到外层作用域）。此前写成
+    # `for (_ta, _pa), (tb, _pb) ... tb - ta` ⇒ ta 是最外层循环的残留值（≈0.98），
+    # 于是"实测间隔"报成 −30 s 这种负数。负数本身自证有错——
+    # 这也是为什么这个字段值得打出来，而不是只存个 n。
+    dt = [tb - ta for (ta, _pa), (tb, _pb) in zip(win, win[1:])]
     return {"n": len(win), "mean_W": statistics.fmean(vals), "energy_J": e,
             "achieved_ms": statistics.median(dt) * 1000.0 if dt else None,
             "min_W": min(vals), "max_W": max(vals)}
