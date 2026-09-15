@@ -129,7 +129,7 @@ def test_experiments_doc_lists_all_five_harnesses_and_probes() -> None:
                    "remote/probe_power_decay.py", "remote/probe_sampling_rate.py",
                    "remote/probe_gap_power.py"):
         assert script in text, f"EXPERIMENTS.md 里没有登记 {script}"
-    for probe in ("P1", "P2", "P3", "P4"):
+    for probe in ("P1", "P2", "P3", "P4", "P5"):
         assert probe in text, f"EXPERIMENTS.md 缺少探针 {probe}"
 
 
@@ -209,6 +209,23 @@ def test_formula_audit_records_the_baseline_finding() -> None:
     assert "热状态" in text, "B3 必须写明问题是「热状态」而非公式"
     assert "不来自" in text or "P3/P4" in text, (
         "B3 必须注明它不是 formula_audit.py 查出来的，而是真机探针测出来的")
+
+
+def test_retracted_worry_stays_retracted() -> None:
+    """「地板回不去 ⇒ 门控 33.7% 被高估」这个担心必须**保持被撤回的状态**。
+
+    这是本仓库纪律的一个正面样本：把担心写成**可测的**，然后让 P5 去推翻它。
+    但撤回记录最容易被当成"过时的段落"顺手删掉——那样读者就只会看到最初那个吓人的
+    猜测（68–73 W 的假地板），而不是它已被推翻。所以两处文档都必须留住结论。
+    """
+    readme = read(README)
+    audit = read(ROOT / "FORMULA_AUDIT.md")
+    for name, text in (("README.md", readme), ("FORMULA_AUDIT.md", audit)):
+        assert "48.64" in text, (
+            f"{name} 必须保留 P5 的实测结果（退出后 420 s 地板回落到 48.64 W）")
+        assert "不成立" in text, (
+            f"{name} 必须写明「地板回不去」这个担心**不成立**，"
+            f"否则读者只会看到最初那个猜测")
 
 
 def test_paper_points_at_the_experiment_protocol(paper: str) -> None:

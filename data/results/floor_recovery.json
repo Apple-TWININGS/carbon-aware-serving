@@ -1,0 +1,1145 @@
+{
+  "mode": "recovery",
+  "purpose": "重负载之后服务态空闲与无进程地板各自多久回落、是否回得到冷值；并记录温度/时钟/占用进程以区分「热」与「时钟状态」",
+  "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+  "backend": "transformers",
+  "gpu": [
+    {
+      "index": 0,
+      "name": "NVIDIA A800 80GB PCIe",
+      "mem_total_MiB": 81920.0
+    }
+  ],
+  "p_floor_cold_W": 48.14,
+  "p_idle_ref_W": 72.12,
+  "heavy": {
+    "kind": "heavy",
+    "calls": 36,
+    "tokens_served": 1179648,
+    "n_samples": 1480,
+    "valid": true,
+    "elapsed_s": 180.3165304660797,
+    "loaded_frac": 0.9993243243243243,
+    "p_active_W": 296.82068289384716,
+    "active_s": 180.3165304660797,
+    "sub_s": 0.0,
+    "tok_per_s": 6542.095707758251,
+    "tok_per_s_active": 6542.095707758251,
+    "e_total_J": 53496.19614164231,
+    "e_loaded_J": 53496.19614164231,
+    "e_sub_J": 0.0,
+    "E_per_tok_measured": 0.04534928736508035,
+    "delta_e_J_per_tok": 0.034346896305319306,
+    "idle_J_per_tok": 0.011023990357474154,
+    "E_per_tok_model": 0.04537088666279346,
+    "model_err": -0.00047606073634043344,
+    "p_sub_mean_W": NaN,
+    "p_sub_excess_W": null,
+    "excess_J": 0.0,
+    "excess_J_per_tok": 0.0,
+    "e_model_J": 53521.675709990974,
+    "sub_level_hist": [
+      {
+        "lo_W": 72.12,
+        "hi_W": 73.12,
+        "frac": 0.0
+      },
+      {
+        "lo_W": 73.12,
+        "hi_W": 74.12,
+        "frac": 1.0
+      },
+      {
+        "lo_W": 74.12,
+        "hi_W": 75.12,
+        "frac": 0.0
+      },
+      {
+        "lo_W": 75.12,
+        "hi_W": 77.12,
+        "frac": 0.0
+      },
+      {
+        "lo_W": 77.12,
+        "hi_W": 80.12,
+        "frac": 0.0
+      },
+      {
+        "lo_W": 80.12,
+        "hi_W": 84.12,
+        "frac": 0.0
+      },
+      {
+        "lo_W": 84.12,
+        "hi_W": 92.12,
+        "frac": 0.0
+      },
+      {
+        "lo_W": 92.12,
+        "hi_W": 102.12,
+        "frac": 0.0
+      },
+      {
+        "lo_W": 102.12,
+        "hi_W": 100.0,
+        "frac": 0.0
+      }
+    ],
+    "p_sub_median_W": 73.51,
+    "p_sub_p90_W": 73.51,
+    "p_idle_level_sensitivity": {
+      "d0_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      },
+      "d1_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      },
+      "d2_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      },
+      "d5_W": {
+        "excess_over_p_idle_J": 0.0,
+        "t_below_s": 0.0
+      }
+    }
+  },
+  "serving_recovery_s": 120.0,
+  "floor_recovery_s": 420.0,
+  "recovery_interval_s": 5.0,
+  "serving_track": [
+    {
+      "t_rel_s": 0.0,
+      "tag": "serving(进程活着)",
+      "power.draw": "298.04",
+      "temperature.gpu": "73",
+      "clocks.sm": "1365",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 5.1,
+      "tag": "serving(进程活着)",
+      "power.draw": "98.09",
+      "temperature.gpu": "67",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 10.1,
+      "tag": "serving(进程活着)",
+      "power.draw": "94.65",
+      "temperature.gpu": "64",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 15.1,
+      "tag": "serving(进程活着)",
+      "power.draw": "91.63",
+      "temperature.gpu": "62",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 20.1,
+      "tag": "serving(进程活着)",
+      "power.draw": "90.27",
+      "temperature.gpu": "61",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 25.2,
+      "tag": "serving(进程活着)",
+      "power.draw": "89.08",
+      "temperature.gpu": "60",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 30.2,
+      "tag": "serving(进程活着)",
+      "power.draw": "87.40",
+      "temperature.gpu": "59",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 35.2,
+      "tag": "serving(进程活着)",
+      "power.draw": "86.41",
+      "temperature.gpu": "58",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 40.2,
+      "tag": "serving(进程活着)",
+      "power.draw": "86.12",
+      "temperature.gpu": "58",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 45.2,
+      "tag": "serving(进程活着)",
+      "power.draw": "83.96",
+      "temperature.gpu": "57",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 50.3,
+      "tag": "serving(进程活着)",
+      "power.draw": "85.84",
+      "temperature.gpu": "56",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 55.3,
+      "tag": "serving(进程活着)",
+      "power.draw": "83.37",
+      "temperature.gpu": "56",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 60.3,
+      "tag": "serving(进程活着)",
+      "power.draw": "82.88",
+      "temperature.gpu": "55",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 65.3,
+      "tag": "serving(进程活着)",
+      "power.draw": "82.38",
+      "temperature.gpu": "55",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 70.4,
+      "tag": "serving(进程活着)",
+      "power.draw": "82.38",
+      "temperature.gpu": "54",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 75.4,
+      "tag": "serving(进程活着)",
+      "power.draw": "81.59",
+      "temperature.gpu": "54",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 80.4,
+      "tag": "serving(进程活着)",
+      "power.draw": "81.49",
+      "temperature.gpu": "54",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 85.4,
+      "tag": "serving(进程活着)",
+      "power.draw": "82.08",
+      "temperature.gpu": "53",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 90.5,
+      "tag": "serving(进程活着)",
+      "power.draw": "80.90",
+      "temperature.gpu": "53",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 95.5,
+      "tag": "serving(进程活着)",
+      "power.draw": "80.80",
+      "temperature.gpu": "53",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 100.5,
+      "tag": "serving(进程活着)",
+      "power.draw": "79.81",
+      "temperature.gpu": "52",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 105.5,
+      "tag": "serving(进程活着)",
+      "power.draw": "79.61",
+      "temperature.gpu": "52",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 110.6,
+      "tag": "serving(进程活着)",
+      "power.draw": "79.31",
+      "temperature.gpu": "52",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    },
+    {
+      "t_rel_s": 115.6,
+      "tag": "serving(进程活着)",
+      "power.draw": "79.12",
+      "temperature.gpu": "52",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "18545"
+    }
+  ],
+  "floor_track": [
+    {
+      "t_rel_s": 0.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "83.26",
+      "temperature.gpu": "51",
+      "clocks.sm": "1410",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 5.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "52.69",
+      "temperature.gpu": "50",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 10.1,
+      "tag": "floor(进程已退出)",
+      "power.draw": "52.40",
+      "temperature.gpu": "50",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 15.1,
+      "tag": "floor(进程已退出)",
+      "power.draw": "52.20",
+      "temperature.gpu": "49",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 20.1,
+      "tag": "floor(进程已退出)",
+      "power.draw": "51.81",
+      "temperature.gpu": "49",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 25.1,
+      "tag": "floor(进程已退出)",
+      "power.draw": "51.72",
+      "temperature.gpu": "48",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 30.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "51.41",
+      "temperature.gpu": "48",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 35.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "51.62",
+      "temperature.gpu": "47",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 40.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "51.41",
+      "temperature.gpu": "47",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 45.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "51.31",
+      "temperature.gpu": "47",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 50.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "51.11",
+      "temperature.gpu": "46",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 55.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "50.91",
+      "temperature.gpu": "46",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 60.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "50.72",
+      "temperature.gpu": "46",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 65.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "50.72",
+      "temperature.gpu": "45",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 70.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "50.33",
+      "temperature.gpu": "45",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 75.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "50.33",
+      "temperature.gpu": "45",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 80.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "50.13",
+      "temperature.gpu": "44",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 85.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "50.33",
+      "temperature.gpu": "44",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 90.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.94",
+      "temperature.gpu": "44",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 95.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.83",
+      "temperature.gpu": "44",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 100.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.83",
+      "temperature.gpu": "43",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 105.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.73",
+      "temperature.gpu": "43",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 110.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.43",
+      "temperature.gpu": "43",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 115.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.44",
+      "temperature.gpu": "43",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 120.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.34",
+      "temperature.gpu": "43",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 125.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.14",
+      "temperature.gpu": "43",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 130.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.73",
+      "temperature.gpu": "42",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 135.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.44",
+      "temperature.gpu": "42",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 140.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.83",
+      "temperature.gpu": "42",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 145.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.53",
+      "temperature.gpu": "42",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 150.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.63",
+      "temperature.gpu": "42",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 155.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.53",
+      "temperature.gpu": "42",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 160.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.24",
+      "temperature.gpu": "42",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 165.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.14",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 170.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.44",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 175.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.14",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 180.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.24",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 185.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.24",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 190.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.04",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 195.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.14",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 201.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.14",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 206.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.95",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 211.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.64",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 216.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.64",
+      "temperature.gpu": "41",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 221.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.95",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 226.1,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.64",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 231.1,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.95",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 236.1,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.84",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 241.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 246.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 251.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.74",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 256.2,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.45",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 261.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.85",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 266.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.74",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 271.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.95",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 276.3,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.45",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 281.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.84",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 286.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 291.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 296.4,
+      "tag": "floor(进程已退出)",
+      "power.draw": "49.04",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 301.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.84",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 306.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.44",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 311.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.95",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 316.5,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.44",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 321.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.84",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 326.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.45",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 331.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.85",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 336.6,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 341.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.74",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 346.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.44",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 351.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.85",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 356.7,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.95",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 361.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 366.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 371.8,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 376.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.85",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 381.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.54",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 386.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.74",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 391.9,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.44",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 397.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.44",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 402.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.73",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 407.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.34",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 412.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.74",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    },
+    {
+      "t_rel_s": 417.0,
+      "tag": "floor(进程已退出)",
+      "power.draw": "48.64",
+      "temperature.gpu": "40",
+      "clocks.sm": "210",
+      "clocks.mem": "1512",
+      "memory.used": "0"
+    }
+  ],
+  "serving_summary": {
+    "tag": "serving",
+    "n": 24,
+    "first_quarter_mean_W": 126.96,
+    "last_quarter_mean_W": 79.925,
+    "min_W": 79.12,
+    "max_W": 298.04,
+    "first_quarter_temp_C": 64.5,
+    "last_quarter_temp_C": 52.333333333333336,
+    "clocks_sm_first": "1365",
+    "clocks_sm_last": "1410",
+    "clocks_mem_first": "1512",
+    "clocks_mem_last": "1512"
+  },
+  "floor_summary": {
+    "tag": "floor",
+    "n": 84,
+    "first_quarter_mean_W": 52.57190476190476,
+    "last_quarter_mean_W": 48.62761904761905,
+    "min_W": 48.34,
+    "max_W": 83.26,
+    "first_quarter_temp_C": 46.57142857142857,
+    "last_quarter_temp_C": 40.0,
+    "clocks_sm_first": "1410",
+    "clocks_sm_last": "210",
+    "clocks_mem_first": "1512",
+    "clocks_mem_last": "1512"
+  },
+  "compute_apps_during_cold_floor": [],
+  "compute_apps_at_floor_start": [],
+  "compute_apps_at_floor_end": [],
+  "started_utc": "2026-09-15T08:13:38.594114+00:00",
+  "note": "地板若回不到冷值，则论文用冷地板算出的门控节省是被高估的（只测 GPU 卡功率的边界依旧成立）",
+  "floor_probe": {
+    "n": 158,
+    "median_W": 48.14,
+    "mean_W": 48.19436708860759,
+    "min_W": 47.95,
+    "max_W": 48.54,
+    "seconds": 20.0
+  },
+  "serving_idle_probe": {
+    "n": 158,
+    "median_W": 72.12,
+    "mean_W": 72.14993670886076,
+    "min_W": 71.54,
+    "max_W": 73.39,
+    "seconds": 20.0
+  },
+  "serving_idle_early_probe": {
+    "n": 154,
+    "median_W": 70.6,
+    "mean_W": 70.60662337662338,
+    "min_W": 70.08,
+    "max_W": 71.59,
+    "seconds": 20.0
+  }
+}

@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 P3 = ROOT / "data/results/gap_power_a800.json"
 P4 = ROOT / "data/results/thermal_bias.json"
 P4_TRACE = ROOT / "data/results/thermal_bias_trace.json"
+P5 = ROOT / "data/results/floor_recovery.json"
 E1 = ROOT / "data/results/load_regime_a800.json"
 
 FLAT_MIN_N = 5          # 判定"平不平"时每格至少要几个样本
@@ -37,6 +38,14 @@ STEADY_TAU_S = 5.0      # 拆分"稳态电平"时从 τ≥5 s 起算
 
 def _num(x) -> float:
     return x if isinstance(x, (int, float)) and x == x else float("nan")
+
+
+def _fnum(x) -> float:
+    """把 nvidia-smi 的**字符串**字段转成 float（`_num` 只认数字，会把它判成 nan）。"""
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return float("nan")
 
 
 def load(path: Path) -> dict | None:
@@ -241,6 +250,65 @@ def section_p4(doc: dict | None, path: Path | None = None) -> None:
               f"偏移差 {_num(hot.get('p_sub_excess_W')) - _num(cold.get('p_sub_excess_W')):+.2f} W")
 
 
+def section_p5(doc: dict | None) -> None:
+    """P5：重负载之后地板回不回得去？（这条**推翻**了由 P4 顺带引出的一个担心）"""
+    print("\n" + "=" * 104)
+    print("P5 地板回落 —— 重负载之后还回不回得去？")
+    print("=" * 104)
+    if doc is None:
+        print(f"产物不存在：{P5.relative_to(ROOT)}——**不猜**")
+        return
+    cold = _num(doc.get("p_floor_cold_W"))
+    hv = doc.get("heavy", {})
+    print(f"产物      {P5.relative_to(ROOT)}   （{doc.get('started_utc', '?')[:19]}）")
+    print(f"冷地板（会话开头，静置后）{cold:.2f} W   会话开头 P_idle {_num(doc.get('p_idle_ref_W')):.2f} W")
+    print(f"重负载臂  {_num(hv.get('tok_per_s')):.0f} tok/s  P_active {_num(hv.get('p_active_W')):.2f} W")
+    print(f"占用进程  跟踪开始 {doc.get('compute_apps_at_floor_start') or '空'} / "
+          f"结束 {doc.get('compute_apps_at_floor_end') or '空'}")
+
+    def _pick(track: list[dict], t: float) -> dict | None:
+        cands = [r for r in track if _fnum(r.get("t_rel_s")) <= t]
+        return max(cands, key=lambda r: _fnum(r.get("t_rel_s"))) if cands else None
+
+    for tag, key in (("服务态空闲（进程活着）", "serving_track"),
+                     ("地板（进程已退出）", "floor_track")):
+        tr = doc.get(key) or []
+        if not tr:
+            continue
+        print(f"\n[{tag}]  共 {len(tr)} 点")
+        hdr = f"  {'t(s)':>7}{'P(W)':>10}{'温度C':>8}{'SM时钟':>9}{'显存MiB':>10}"
+        print(hdr)
+        seen: set[float] = set()
+        for t in (0.0, 30.0, 120.0, _fnum(tr[-1].get("t_rel_s"))):
+            r = _pick(tr, t)
+            if not r:
+                continue
+            tt = _fnum(r.get("t_rel_s"))
+            if tt in seen:              # 最后一个点可能被前面的 t 命中两次
+                continue
+            seen.add(tt)
+            print(f"  {tt:>7.1f}{_fnum(r.get('power.draw')):>10.2f}"
+                  f"{_fnum(r.get('temperature.gpu')):>8.0f}"
+                  f"{str(r.get('clocks.sm')):>9}{str(r.get('memory.used')):>10}")
+    s = doc.get("floor_summary") or {}
+    if s.get("n"):
+        last = _num(s.get("last_quarter_mean_W"))
+        print(f"\n[判决] 退出后地板：前 1/4 {_num(s.get('first_quarter_mean_W')):.2f} W → "
+              f"后 1/4 {last:.2f} W（min {_num(s.get('min_W')):.2f}）")
+        print(f"  温度 {_num(s.get('first_quarter_temp_C')):.1f} → "
+              f"{_num(s.get('last_quarter_temp_C')):.1f} °C；"
+              f"SM 时钟 {s.get('clocks_sm_first')} → {s.get('clocks_sm_last')}")
+        d_floor = last - cold
+        print(f"  ⇒ 相对冷地板 **{d_floor:+.2f} W**（{100 * d_floor / cold:+.1f}%）"
+              + ("：**回到冷值** ⇒ 「地板回不去」不成立，冷地板算出的门控节省没有被"
+                 "这一项高估" if abs(d_floor) <= 0.15 * cold else
+                 "：**没回到冷值** ⇒ 用冷地板算的门控节省被高估"))
+    print("\n  为什么必须逐点记显存与时钟：P4 的 `p_floor_after_W` 读成 68–73 W"
+          "（落在**进程还活着**的电平上），而 P5 用同一路径测出 30 s 回到 51 W、"
+          "420 s 回到 48.6 W，并逐点带 `memory.used = 0 MiB` 与 SM 1410→210 MHz 作证。"
+          "⇒ 没有这两个字段，「地板」是不是地板只能靠猜。")
+
+
 def section_e1(doc_e1: dict | None) -> None:
     print("\n" + "=" * 104)
     print("E1 的 λ=4 残差归因（离线算术，只用 E1 自己的产物）")
@@ -298,6 +366,7 @@ def main() -> int:
     else:
         section_p4(load(P4), P4)
     section_p4_split(p4_trace)
+    section_p5(load(P5))
     section_e1(load(E1))
     print("\n⚠️ 三个探针都只测 GPU 卡功率；主机功耗未测（E2 的题目）。")
     return 0

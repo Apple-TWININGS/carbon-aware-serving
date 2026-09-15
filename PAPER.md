@@ -452,7 +452,8 @@ time and wake energy; the lever sweep including precision, prompt length and out
 cold-start phase decomposition; co-residency idle power, VRAM and throughput; the closed-loop
 service run, including its per-window power and carbon; the post-fix deadline sweep (§5.5); and the
 instrument probes behind §4.1 and §4.5.2 — decay time, sampling-interval sensitivity, the
-inter-burst power trajectory, and the cold/hot-arm idle comparison.
+inter-burst power trajectory, the cold/hot-arm idle comparison, and the post-load floor recovery
+(with per-sample VRAM and SM-clock evidence that the floor reading was taken with no context).
 
 **Modelled** (computed from measured quantities): the arrival process λ; the batch-formation
 delay (B−1)/2λ; the window-selection optimum c*; the duty-cycle cost that follows from measured
@@ -1095,7 +1096,7 @@ accounting trap, together with the four-step calibration that catches it.
 | Flexibility curve | `data/results/flexibility_curve.csv` |
 | Closed loop (24 h, 12 h) and deadline sweep | `data/results/long_*.json`, `closed_loop_a800.json`, `cl_duty_a800.json`, `cl_stz_a800.json`, `deadline_sweep_a800.json` (pre-fix basis), `deadline_sweep_fixed.json` (post-fix basis, §5.5) |
 | Load-phase power logs | `casb-real/power_log_load.csv`, `casb-real/measurements_dsa_triton/*/power_log.csv` |
-| Instrument probes (decay, sampling interval, gap trajectory) | `data/results/power_decay.json`, `sampling_rate.json`, `gap_power_a800.json` |
+| Instrument probes (decay, sampling interval, gap trajectory, thermal bias, floor recovery) | `data/results/power_decay.json`, `sampling_rate.json`, `gap_power_a800.json`, `thermal_bias.json`, `thermal_bias_trace.json`, `floor_recovery.json` |
 
 ### A.2 Measurement protocol
 

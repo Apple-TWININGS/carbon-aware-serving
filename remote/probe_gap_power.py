@@ -297,16 +297,32 @@ def _temps(samples, t0: float, t1: float) -> list[float]:
 
 
 def idle_window(sampler: Sampler, seconds: float) -> dict:
+    """静置一段并统计：整段取**中位**（通用协议 1），同时记均值与 min 便于审计。
+
+    ⚠️ 还要记**显存占用**与 **SM 时钟**：它们让「这是一次真正的无上下文地板读数」**自证**。
+    事故来源：P4 的 `p_floor_after_W` 读成 68–73 W（远高于同会话冷地板 46–48 W），
+    而 P5 用同一条路径测出地板 30 s 内回到 51 W、420 s 回到 48.6 W，并逐点记着
+    `memory.used = 0 MiB` 与 SM 1410→210 MHz —— 直接证据表明 P5 那次确实是**无进程**状态。
+    ⇒ 没有这两个字段，「地板」到底是不是地板只能靠猜（而本仓库已经猜错两次）。
+    """
     t0 = time.time()
     time.sleep(seconds)
     t1 = time.time()
     vals = [w for _t, w in _window(sampler.samples, t0, t1)]
+    mems = [m for (_t, _w, m, *_r) in sampler.samples if t0 <= _t <= t1 and _isnum(m)]
+    mem_med = statistics.median(mems) if mems else None
+    clocks = _smi_row("clocks.sm")
+    base = {"seconds": seconds, "t0": t0, "t1": t1,
+            "mem_used_MiB_median": mem_med,
+            # 显存占着 >1 GiB ⇒ 模型没走，这个「地板」不是地板
+            "model_resident": (mem_med > 1024.0) if mem_med is not None else None,
+            "clocks_sm": (clocks or {}).get("clocks.sm")}
     if not vals:
-        return {"n": 0, "median_W": float("nan"), "mean_W": float("nan"),
-                "min_W": float("nan"), "seconds": seconds}
-    return {"n": len(vals), "median_W": statistics.median(vals),
+        return {**base, "n": 0, "median_W": float("nan"), "mean_W": float("nan"),
+                "min_W": float("nan"), "max_W": float("nan")}
+    return {**base, "n": len(vals), "median_W": statistics.median(vals),
             "mean_W": statistics.fmean(vals), "min_W": min(vals),
-            "max_W": max(vals), "seconds": seconds}
+            "max_W": max(vals)}
 
 
 def load_ledger(samples, t0: float, t1: float, p_idle_W: float, tokens: int) -> dict:
@@ -1120,8 +1136,12 @@ def main() -> int:
         print("\n" + "=" * 96)
         print("P5 地板回落：重负载之后还回不回得去？")
         print("=" * 96)
-        print(f"  冷地板（会话开头，静置后）      {p_floor_cold_W:.2f} W")
-        print(f"  会话开头服务态空闲 P_idle       {p_idle_ref_W:.2f} W")
+        # ⚠️ 这里的变量名必须是 main() 里真实存在的（`p_floor_W` / `p_idle_W`）。
+        # 第一版写成了 `p_floor_cold_W` / `p_idle_ref_W` —— 那是 `run_recovery()` 的**形参名**，
+        # 在 main() 里根本不存在 ⇒ 真机上抛 NameError（产物已写出、汇总打不出来）。
+        # 这类「未定义名字」由 tests/test_undefined_names.py（ruff F821）静态守卫。
+        print(f"  冷地板（会话开头，静置后）      {p_floor_W:.2f} W")
+        print(f"  会话开头服务态空闲 P_idle       {p_idle_W:.2f} W")
         for tag, key in (("进程活着（服务态空闲）", "serving_summary"),
                          ("进程已退出（地板）", "floor_summary")):
             s = doc[key]
@@ -1140,10 +1160,10 @@ def main() -> int:
               f"结束 {doc['compute_apps_at_floor_end'] or '空'}")
         f_last = doc["floor_summary"].get("last_quarter_mean_W")
         if f_last == f_last:
-            print(f"  ⇒ 地板比冷值高 **{f_last - p_floor_cold_W:+.2f} W**"
-                  f"（{100 * (f_last / p_floor_cold_W - 1):+.1f}%）"
+            print(f"  ⇒ 地板比冷值高 **{f_last - p_floor_W:+.2f} W**"
+                  f"（{100 * (f_last / p_floor_W - 1):+.1f}%）"
                   + ("：**没回到冷值**——用冷地板算的门控节省是被高估的"
-                     if f_last > p_floor_cold_W * 1.15 else "：基本回到冷值"))
+                     if f_last > p_floor_W * 1.15 else "：基本回到冷值"))
         return 0
 
     rows: list[dict] = []
