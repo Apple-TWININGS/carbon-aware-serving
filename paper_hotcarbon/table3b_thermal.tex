@@ -1,0 +1,16 @@
+% 本文件由 scripts/gen_s5_s6_draft.py 自动生成 —— 不要手改。
+% 数据来源：data/results/thermal_bias.json（A800 真机）
+\begin{table}[t]
+\centering
+\small
+\caption{Thermal history biases the low-$\lambda$ ledger. Same $\lambda=4$ point, same worker process, only the card temperature differs. The standby term is 90--99.8\% of $E/N$ at low $\lambda$, so this bias \emph{is} the error of the whole ledger.}
+\label{tab:thermal}
+\begin{tabular}{lrrrr}
+\toprule
+arm & $T$ (\textdegree C) & sub-threshold (W) & raw offset (W) & ledger error (\%) \\
+\midrule
+cold & 38 & 68.67 & +0.84 & +0.66 \\
+hot & 45 & 75.81 & +7.98 & +9.56 \\
+\bottomrule
+\end{tabular}
+\end{table}

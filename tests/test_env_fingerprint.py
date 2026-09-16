@@ -590,3 +590,72 @@ def test_e2e_smoke_fixture_stays_in_sync() -> None:
     assert '"schema_version": "1.1"' in src, "fixture 的 schema 又落后于真产物了"
     assert "casb.measurement.env" in src and '"ENV.json"' in src, \
         "fixture 没有环境指纹，会与真产物结构不一致"
+
+
+# ---------------------------------------------------------------------------
+# 匿名化纪律：hostname 默认脱敏
+#
+# 为什么这是一条**测试**而不只是隐私偏好：`ENV.json` 会被 .gitignore 显式放行
+# 而入库（见 tests/test_gitignore_contract.py），而 platform.node() 在本机是
+# `OSS-EXAMPLE` 这类名字 —— 它同时暴露机构命名习惯与用户名。投稿期双盲评审
+# 若按图索骥，匿名性就没了。
+#
+# ⚠️ 关键：hostname **不参与任何哈希**（env_hash 只由 invariants 投影而来），
+# 所以脱敏不影响「两份采集是否同一环境」这个判据。既然判据不依赖它，
+# 明文就只有身份风险、没有收益。
+# ---------------------------------------------------------------------------
+
+def test_redact_hostname_hides_plaintext():
+    from casb.measurement.env import redact_hostname
+    out = redact_hostname("OSS-EXAMPLE")
+    assert out is not None
+    assert "WANGX37" not in out and "OSS" not in out
+    assert out.startswith("host-")
+
+
+def test_redact_hostname_is_deterministic():
+    """同一台机器必须给出同一个脱敏名——否则它就失去了「是不是同一台机器」的用途。"""
+    from casb.measurement.env import redact_hostname
+    a = redact_hostname("OSS-EXAMPLE")
+    b = redact_hostname("OSS-EXAMPLE")
+    assert a == b
+    assert a != redact_hostname("OTHER-HOST")
+
+
+def test_redact_hostname_handles_missing():
+    from casb.measurement.env import redact_hostname
+    assert redact_hostname(None) is None
+    assert redact_hostname("") is None
+
+
+def test_redact_hostname_opt_out_is_explicit():
+    """保留明文只能靠显式开关（仅供本机自查，不得入库）。"""
+    from casb.measurement.env import redact_hostname
+    assert redact_hostname("OSS-EXAMPLE", keep=True) == "OSS-EXAMPLE"
+
+
+def test_collect_redacts_by_default(monkeypatch):
+    """端到端：collect() 落盘的 host.hostname 默认不含明文。"""
+    import casb.measurement.env as E
+    monkeypatch.delenv("CASB_KEEP_HOSTNAME", raising=False)
+    doc = E.collect(runner=lambda *a, **k: (1, "", "no gpu"))
+    host = doc["host"]["hostname"]
+    assert host is None or host.startswith("host-"), f"明文 hostname 泄漏：{host!r}"
+    assert doc["host"]["hostname_redacted"] is True
+
+
+def test_collect_opt_in_keeps_plaintext(monkeypatch):
+    import casb.measurement.env as E
+    monkeypatch.setenv("CASB_KEEP_HOSTNAME", "1")
+    doc = E.collect(runner=lambda *a, **k: (1, "", "no gpu"))
+    assert doc["host"]["hostname_redacted"] is False
+
+
+def test_redaction_does_not_change_env_hash(monkeypatch):
+    """脱敏**不得**改变可复现性判据——env_hash 与 hostname 无关。"""
+    import casb.measurement.env as E
+    monkeypatch.delenv("CASB_KEEP_HOSTNAME", raising=False)
+    a = E.collect(runner=lambda *a, **k: (1, "", "no gpu"))
+    monkeypatch.setenv("CASB_KEEP_HOSTNAME", "1")
+    b = E.collect(runner=lambda *a, **k: (1, "", "no gpu"))
+    assert a["env_hash"] == b["env_hash"]

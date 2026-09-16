@@ -21,6 +21,11 @@ dist/
 # --- 数据：目录级忽略 + 白名单放行 measurements ------------------------------
 # 原始下载（不可复现的外部数据，如 CAMELS、Elexon 原始导出）和派生结果：忽略
 data/raw/
+# ⚠️ `data/raw/` **不覆盖** `data/carbon/raw/` —— gitignore 里带路径的规则只匹配
+# 该层，子目录里的同名目录要另写一条。这条是实测发现的（`git status` 里
+# `?? data/carbon/raw/` 一直冒出来）。
+data/carbon/raw/
+data/carbon/*.raw
 # 注意：这里必须用 `data/results/*` 而不是 `data/results/`。git 规定「父目录被排除时
 # 无法重新包含其中文件」，若写成目录级排除，下面 lever audit 的凭据白名单会全部失效。
 data/results/*
@@ -59,12 +64,33 @@ data_cache/
 !data/results/closed_loop_duty_degenerate_a800.json
 !data/results/elasticity_batch.csv
 
-# 但 measurements/ 下的复现凭证（power_log.csv / carbon_trace.csv / MANIFEST.json）
-# 必须入库。显式放行 e2e_smoke 和 carbon_intensity，防止后续有人加 `*.csv` 一刀切时误伤。
+# --- 复现凭证：E1/E4/P 系列（2026-09-15 A800 真机）--------------------------
+# 契约见 tests/test_gitignore_contract.py 与 scripts/_gitignore_contract.py。
+# `data/results/*` 是目录级忽略，所以**每一份新凭证都要在这里显式登记一行**；
+# 漏登记不会报错，只会让那份凭证静默地进不了库（`git add` 不加 `-f` 会被挡）。
+# ⚠️ 历史记录：这份文件此前**末尾一行是截断的注释**（`# 大文件格式：…（先`，
+#    且无尾换行），已在此处重写为完整说明；白名单条目本身一直是逐条显式的。
+!data/results/load_regime_a800.json
+!data/results/repeat_a800.json
+!data/results/uncertainty.json
+!data/results/power_decay.json
+!data/results/sampling_rate.json
+!data/results/gap_power_a800.json
+!data/results/thermal_bias.json
+!data/results/floor_recovery.json
+!data/results/deadline_sweep_fixed.json
+
+# --- 复现凭证：data/measurements/** 必须入库 --------------------------------
+# 这是「原始功率日志 + 碳轨迹 + 环境指纹」的白名单放行。ENV.json 属于凭证的一部分
+# （env_hash 是可复现性判据），故同样不得被挡住。
+# 同时保留逐目录的显式放行：它们的用途是**登记意图**——将来有人加了一条
+# `*.csv` 一刀切时，这里能一眼看出哪些目录本应在库内。
 !data/measurements/
+!data/measurements/**
 !data/measurements/e2e_smoke/
 !data/measurements/e2e_smoke/*.csv
 !data/measurements/e2e_smoke/MANIFEST.json
+!data/measurements/e2e_smoke/ENV.json
 !data/measurements/carbon_intensity/
 !data/measurements/carbon_intensity/*.csv
 !data/measurements/carbon_intensity/MANIFEST.json
@@ -74,7 +100,6 @@ data_cache/
 !data/carbon/
 !data/carbon/*.csv
 !data/carbon/*.meta.json
-# 但 raw 下载源（如 EPA eGRID xlsx）是外部大文件，不入库
-data/carbon/raw/
 
-# 大文件格式：仅忽略「非 measurements」的部分（先
+# 本文档**故意不做**的事：不加根级 `*.csv` / `*.json` / `*.npy` 一刀切，
+# 也不加 `data/` 目录级排除——两者都会让上面的凭证白名单失效（见文件头约定）。

@@ -9,12 +9,39 @@
 \usepackage{enumitem}
 \usepackage{xcolor}
 
-\title{Carbon-Aware LLM Serving via Dynamic Semantic Bridging (CASB)}
+% ===========================================================================
+% ⛔ 本文件已归档：主结果（CASB +3.08%）**已撤回**，不得引用、不得投稿。
+%
+% 撤回原因（见 README「这个仓库的由来（一次撤回）」与 LEVER_AUDIT.md）：
+%   · bridge 功耗用了**从未实测**的估算值；
+%   · 「省电」实为**占空比差异**，不是每 token 能量的改善；
+%   · 按**功率**而非按**每 token 能量**结算。
+% 修正后**符号翻转**：CASB −0.63%、Always-Bridge −9.76%，
+% 所有 bridge 策略都劣于 Always-Full。
+%
+% 此外摘要里的 "PPL 141,978" 数值亦有 bug（见 DSA_BASELINE.md），同样不得引用。
+%
+% 本文档仅供审计历史用。现役论文骨架见 CASB_S4_draft.md 与 CASB_S5_S6_draft.md
+% （由 scripts/gen_s4_draft.py / scripts/gen_s5_s6_draft.py 从 data/results/ 下的产物
+% 自动生成，表格在 paper_hotcarbon/）。新稿应另建 paper_hotcarbon.tex，
+% 不要就地改这份——它的每一节都建立在被撤回的论点上：bridge 切换 + 精度换碳。
+% ===========================================================================
+\newcommand{\ARCHIVED}{%
+  \begin{center}\fbox{\parbox{0.92\textwidth}{\centering\bfseries
+  ARCHIVED DRAFT --- MAIN RESULT RETRACTED.\\[2pt]
+  \normalfont\small The +3.08\% CASB result is withdrawn (unmeasured bridge power,
+  duty-cycle confound, power- rather than per-token-energy accounting). After correction
+  the sign flips: CASB $-0.63\%$, Always-Bridge $-9.76\%$. Do not cite.
+  The PPL figure 141{,}978 is also invalid.}}\end{center}\vspace{1em}}
+
+\title{Carbon-Aware LLM Serving via Dynamic Semantic Bridging (CASB)\\
+  \large\normalfont\textcolor{red}{[ARCHIVED --- DO NOT CITE]}}
 \author{Anonymous Author(s)\\
 Anonymous Institution}
 \date{\today}
 
 \begin{document}
+\ARCHIVED
 \maketitle
 
 \begin{abstract}

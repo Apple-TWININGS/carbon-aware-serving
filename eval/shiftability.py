@@ -29,6 +29,14 @@ sys.path.insert(0, str(ROOT))
 
 from eval import canonical as C  # noqa: E402
 from eval.elasticity import interp, load_sweep  # noqa: E402
+# σ 的单一事实来源。**三元组（配置, 基线, 实际吞吐）是 σ 定义域的一部分。**
+# 本文件此前直接写 e_shift/e_total，而 sigma_curve.py 用另一套点自己的 Δe，
+# 于是同一个符号 σ 在仓库里同时意味着 0.198% 与 9.7%（差 50×）。
+# 见 eval/sigma.py 的模块 docstring 与 CITATION_RULE。
+from eval.sigma import (  # noqa: E402
+    BASE_FLOOR, BASE_SERVING, CONFIG_B1, CONFIG_B256, CONFIG_GATED,
+    CROSS_CONFIG_WARNING, sigma as sigma_triplet,
+)
 
 LAM = 4.0
 BATCH = 256
@@ -111,12 +119,24 @@ def main() -> int:
           f"{'σ':>9}{'实际节省':>11}")
     print("  " + "-" * 72)
     sigma_by_name: dict[str, float] = {}
+    triplets: list = []
     for name, e_total, e_shift, e_imm, cfg_thr in configs:
-        sigma = e_shift / e_total if e_total > 0 else 0.0
+        # 三元组口径：配置名从 configs 的 name 映射回登记值；基线统一为服务态
+        # （本仓库 σ<0.4% 系列结论一律指服务态口径，见文件末的口径段）。
+        cfg = (CONFIG_B1 if "B=1" in name
+               else CONFIG_B256 if f"B={BATCH}" in name
+               else CONFIG_GATED)
+        t = sigma_triplet(config=cfg, baseline=BASE_SERVING,
+                          lam_real=LAM, delta_e=e_shift, source="shiftability.py")
+        triplets.append((name, t))
+        sigma = t.sigma
         sigma_by_name[name] = sigma
         realised = (1 - c_s / c_bar) * sigma
         print(f"  {name:<26}{e_total:>12.4f}{e_shift:>14.4f}"
               f"{sigma:>8.2%}{realised:>11.2%}")
+    print("\n  σ 的三元组（**引用时必须带上这一行**：配置 / 基线 / 实际吞吐）")
+    for name, t in triplets:
+        print(f"    {name:<26}{t.label()}")
 
     # ------------------------------------------------------------------
     # σ 的基线口径：同一个物理量，两种定义都成立，数值差约 2 倍
@@ -139,11 +159,18 @@ def main() -> int:
     print("  " + "-" * 76)
     sigma_dual: dict[str, tuple[float, float]] = {}
     for name, e_total, e_shift, e_imm, cfg_thr in configs:
-        s_idle = e_shift / e_total if e_total > 0 else 0.0
+        cfg = (CONFIG_B1 if "B=1" in name
+               else CONFIG_B256 if f"B={BATCH}" in name
+               else CONFIG_GATED)
+        t_serving = sigma_triplet(config=cfg, baseline=BASE_SERVING,
+                                  lam_real=LAM, delta_e=e_shift,
+                                  source="shiftability.py")
         # 地板口径：把"服务态空闲里高于地板的那一段"也算进可搬移
         e_shift_floor = e_shift + max(p_idle - p_floor, 0.0) / max(cfg_thr, 1e-9)
-        e_total_floor = p_floor / LAM + e_shift_floor
-        s_floor = e_shift_floor / e_total_floor if e_total_floor > 0 else 0.0
+        t_floor = sigma_triplet(config=cfg, baseline=BASE_FLOOR,
+                                lam_real=LAM, delta_e=e_shift_floor,
+                                source="shiftability.py")
+        s_idle, s_floor = t_serving.sigma, t_floor.sigma
         sigma_dual[name] = (s_idle, s_floor)
         ratio = (s_floor / s_idle) if s_idle > 0 else float("nan")
         print(f"  {name:<26}{s_idle:>17.2%}{s_floor:>19.2%}{ratio:>8.2f}")

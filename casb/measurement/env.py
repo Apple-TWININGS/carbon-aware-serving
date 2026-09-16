@@ -451,6 +451,37 @@ def _l2_cache(runner: Runner, q_text: str) -> dict:
             "source": f"两条通道都取不到（torch rc={rc}：{(err or '')[:60]}）"}
 
 
+def redact_hostname(raw: str | None, *, keep: bool = False) -> str | None:
+    """主机名的**脱敏**：默认只留一个稳定短哈希，不留明文。
+
+    为什么要脱敏（这是一条匿名化纪律，不只是隐私洁癖）
+    --------------------------------------------------
+    `env.json` 会作为复现凭证入库（`.gitignore` 显式放行 `data/measurements/**`），
+    而 `platform.node()` 在我们的机器上是 `OSS-EXAMPLE` 这类名字 —— **它同时暴露
+    机构命名习惯与用户名**。投稿期评审若按图索骥，匿名性就没了。
+
+    ⚠️ 关键事实：**hostname 不参与任何哈希。** `env_hash` 只由 `invariants`
+    （GPU 不变量 + CPU/NUMA + 软件栈）投影而来，所以脱敏**不影响**「两份采集是否
+    同一环境」这个判据 —— 那正是 `env_hash` 的职责，见 `hash_scheme`。
+
+    既然判据不依赖它，明文就没有任何收益，只有身份风险。故默认脱敏。
+
+    返回 `"host-<12位哈希>"`；取不到主机名时返回 None。
+    设 ``CASB_KEEP_HOSTNAME=1`` 或传 ``keep=True`` 可保留明文（仅供本机自查，
+    **不要把这样的产物入库**）。
+    """
+    if not raw:
+        return None
+    if keep:
+        return raw
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+    return f"host-{digest}"
+
+
+def _keep_hostname() -> bool:
+    return os.environ.get("CASB_KEEP_HOSTNAME", "").strip() in {"1", "true", "yes"}
+
+
 def collect(runner: Runner | None = None) -> dict:
     """采集完整环境指纹。**任何一步失败都只记 None + 原因，绝不让采集崩。**"""
     run: Runner = runner or _default_runner
@@ -509,7 +540,9 @@ def collect(runner: Runner | None = None) -> dict:
                "multi_processor_count": l2.get("multi_processor_count"),
                "compute_capability": l2.get("compute_capability")}
 
-    doc["host"] = {"hostname": platform.node(),
+    doc["host"] = {"hostname": redact_hostname(platform.node(),
+                                               keep=_keep_hostname()),
+                   "hostname_redacted": not _keep_hostname(),
                    "machine": platform.machine(),
                    "cpu": cpu,
                    "gpu_numa": numa}

@@ -46,6 +46,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from eval import canonical as C  # noqa: E402
+# σ 的单一事实来源。本文件此前用 `sigma_of()` 自己算一遍，而 shiftability.py 另算一遍，
+# 两处都没有登记「配置 / 基线 / 实际吞吐」——于是 0.198% 与 9.7% 在仓库里共用同一个符号 σ。
+# 现在所有 σ 都经 eval/sigma.py 的强制三元组接口产出。
+from eval.sigma import (  # noqa: E402
+    BASE_SERVING, CONFIG_B256, CONFIG_NATURAL, CROSS_CONFIG_WARNING,
+    sigma as sigma_triplet,
+)
 
 DEFAULT_ARTIFACT = ROOT / "data/results/load_regime_a800.json"
 DEFAULT_FIG = ROOT / "figures/fig3_sigma_curve.png"
@@ -134,15 +141,50 @@ def _num(x, default=float("nan")) -> float:
 
 
 def sigma_of(delta_e: float, idle_J_per_tok: float) -> float:
-    """σ = Δe/(P_idle/λ + Δe)，以及它的补集（空闲占比）——两个都算。
+    """σ = Δe/(P_idle/λ + Δe)。**仅供画曲线用**——它拿不到三元组，故不返回 SigmaTriplet。
 
-    ⚠️ 这条式子是本仓库 σ 的定义（eval/shiftability.py、eval/elasticity.py::
-    accounting 的 optimizable_share）。P_idle/λ 那一项是**搬不动**的待机计费。
+    ⚠️ 真正的 σ 一律经 :func:`eval.sigma.sigma` 产出（强制三元组）。本函数只服务
+    fig.3 的连续曲线：那两条线按构造是**固定配置**（canonical 的 Δe、本轮 Δe_ref），
+    所以它们的三元组在图注里由 :func:`fig_triplet_note` 统一声明，不需要逐点携带。
+    表 1 里的每个散点则必须逐行带三元组——见 :func:`print_tables`。
     """
     tot = idle_J_per_tok + delta_e
     if not (tot > 0) or math.isnan(tot):
         return float("nan")
     return delta_e / tot
+
+
+def row_triplet(lam_real: float, delta_e: float, lam_target: float | None = None,
+                source: str = "eval/sigma_curve.py"):
+    """把一个实测负载点登记成三元组。
+
+    该点的配置是 ``natural``（低负载下服务自然凑到的 batch），基线是服务态。
+    **这不是「论文口径」的那一档**——论文头条用 B=256。两者都会打印出来。
+    """
+    if not (isinstance(delta_e, float) and delta_e == delta_e) or delta_e <= 0:
+        return None
+    if not (isinstance(lam_real, float) and lam_real == lam_real) or lam_real <= 0:
+        return None
+    return sigma_triplet(config=CONFIG_NATURAL, baseline=BASE_SERVING,
+                         lam_real=lam_real, delta_e=delta_e,
+                         lam_target=lam_target, source=source)
+
+
+def fig_triplet_note(ref: dict, de_run: float) -> str:
+    """fig.3 两条曲线各自的三元组——**图注必须带**，否则曲线是无口径的。"""
+    lines = [
+        "fig.3 每条曲线的口径（曲线按构造是固定配置，故三元组在图注声明）：",
+        f"  · 蓝实线 σ[配置=B={ref['batch']}, 基线=服务态, Δe={ref['delta_e_J_per_tok']:.5f}]"
+        f"  λ*[B={ref['batch']}]={ref['lam_star_tok_s']:.1f} tok/s",
+    ]
+    if de_run == de_run and de_run > 0:
+        lines.append(f"  · 青虚线 σ[配置=B={ref['batch']}(本轮 Δe_ref="
+                     f"{de_run:.5f}), 基线=服务态]")
+    lines.append(f"  · 绿圈   逐点三元组（配置={CONFIG_NATURAL}，各点自己的 Δe）"
+                 f"  λ*[B={ref['batch_min']}]={ref['lam_star_b1_tok_s']:.1f} tok/s")
+    lines.append(f"  ⇒ 两档 λ* 相差 {ref['lam_star_tok_s'] / ref['lam_star_b1_tok_s']:.0f}×："
+                 f"λ* 依赖 B，**引用时必须写明是哪一档**")
+    return "\n".join(lines)
 
 
 def rows_by_kind(doc: dict, kind: str) -> list[dict]:
@@ -232,6 +274,7 @@ def print_tables(doc: dict, ref: dict) -> dict:
            f"{'偏差':>9}")
     print(hdr)
     print("  " + "-" * (len(hdr) - 2))
+    row_triplets: list[dict] = []
     for r in load_rows:
         lam_t = _num(r.get("lam_target"))
         lam_r = _num(r.get("tok_per_s"))
@@ -248,6 +291,9 @@ def print_tables(doc: dict, ref: dict) -> dict:
               f"{_fmt(s_idle * 100, '.4f') + '%' if s_idle == s_idle else '      n/a':>12}"
               f"{_fmt(e_m, '.4f'):>10}{_fmt(e_mod, '.4f'):>10}"
               f"{_fmt(e_m / e_mod - 1, '+.2%') if e_m == e_m and e_mod == e_mod else '      n/a':>9}")
+        t = row_triplet(float(lam_r), float(de), float(lam_t) if lam_t == lam_t else None)
+        if t is not None:
+            row_triplets.append(t.as_row())
     for r in ceil_rows:
         print(f"  [上限点] 实测 {_fmt(_num(r.get('tok_per_s')), '.1f')} tok/s  "
               f"batch={r.get('batch')}  负载段功率 {_fmt(_num(r.get('p_active_W')), '.2f')} W  "
@@ -272,6 +318,24 @@ def print_tables(doc: dict, ref: dict) -> dict:
           f"{100 * _num(next((r.get('optimizable_share_realized') for r in load_rows if _num(r.get('lam_target')) == 2016.0), float('nan'))):.0f}%，不是 50%。")
     print("    这不是矛盾，是两套口径：低负载下服务凑不出满批，Δe 大 2–3 个数量级。"
           "引用 λ* 时必须写明是哪一档 batch 的 λ*。")
+
+    # 每个散点的三元组：**这是本文件相对旧版的实质变化**——表 1 的每一行现在
+    # 都带自己的口径，不再是一个裸 σ。
+    print("\n  [三元组] 表 1 每个散点的完整口径（引用该点的 σ 时必须带上）")
+    print(f"    {'λ目标':>8}{'λ实测':>10}{'配置':>10}{'基线':>8}"
+          f"{'Δe J/tok':>11}{'搬不动 J/tok':>13}{'σ':>10}")
+    for row in row_triplets:
+        print(f"    {row['lam_target_tok_s']:>8.0f}{row['lam_real_tok_s']:>10.2f}"
+              f"{row['config']:>10}{row['baseline']:>8}"
+              f"{row['delta_e_J_per_tok']:>11.5f}{row['immovable_J_per_tok']:>13.4f}"
+              f"{row['sigma_pct']:>9.3f}%"
+              + ("  ⚠️饱和" if row["saturated"] else ""))
+    print()
+    for line in CROSS_CONFIG_WARNING.strip().splitlines():
+        print("    " + line)
+    print()
+    for line in fig_triplet_note(ref, de_ref).splitlines():
+        print("    " + line)
 
     print("\n[表 2] 模型预测（同一式子，用 canonical 的 Δe 与本轮的 Δe_ref）")
     hdr2 = (f"  {'λ (tok/s)':>10}{'P_idle/λ':>11}{'Δe_canon':>11}{'Δe_ref':>10}"
@@ -298,6 +362,17 @@ def print_tables(doc: dict, ref: dict) -> dict:
     skipped = rows_by_kind(doc, "policy_skipped")
     for r in skipped:
         print(f"  ⏭ λ={_num(r.get('lam_target')):g}：策略对照**如实跳过**——{r.get('reason')}")
+
+    # ⚠️ 表 2 最后一列（策略反解）是**第五条口径**：它由"实际节省 ÷ 碳强度空间"反解，
+    # 与前三列（都是 Δe/(Δe+P/λ) 的正向计算）不是同一条路径，数值可以差几倍。
+    # 实测：λ=4 处反解得 0.54%，而 B=256 服务态口径给 0.198%（差 2.7×）。
+    # 两者都对，但回答的是不同问题——反解问「这个策略实际用到多少可优化能量」，
+    # 正向问「按这个能效配置，理论上有多少能量可搬移」。
+    print("\n  [口径警告 2] 表 2 最后一列（实测σ 策略对照）是**第五条口径**：")
+    print("    它由 `实际节省 ÷ 碳强度空间` **反解**而来，不是 Δe/(Δe+P/λ) 的正向计算。")
+    print("    实测差异：λ=4 处反解 ≈0.54%，而 B=256 服务态口径 =0.198%（差约 2.7×）。")
+    print("    ⇒ 反解回答「该策略实际用掉多少可优化能量」；")
+    print("      正向回答「按此能效配置理论上可搬移多少能量」。**引用时必须写明是哪一条。**")
 
     print("\n[表 3] 策略对照（实测账目：乘法关系的两边）")
     pol = rows_by_kind(doc, "policy")
@@ -381,7 +456,8 @@ def print_tables(doc: dict, ref: dict) -> dict:
     print("\n诚实边界：本产物是 **GPU-only**（nvidia-smi 读整卡）。门控期主机/"
           "CPU/DRAM 的功率**未测**——那是 E2 的题目。写论文时必须标注。")
     return {"load_rows": load_rows, "measures": measure, "ref": ref,
-            "ceiling_run_tok_s": ceiling_run, "lam_star_run": lam_star_run}
+            "ceiling_run_tok_s": ceiling_run, "lam_star_run": lam_star_run,
+            "row_triplets": row_triplets}
 
 
 # ---------------------------------------------------------------------------
