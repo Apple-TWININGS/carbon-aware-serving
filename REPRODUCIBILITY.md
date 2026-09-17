@@ -1,5 +1,10 @@
 # Reproducibility & Real-Data Status
 
+> **30 秒版。** UK 2024 碳强度**真实**（17,537 点，均值 125.1 gCO₂/kWh）；full 质量**真实**
+> （PPL 11.28、MMLU 全量已测）；**`+3.08%` 已撤回**，bridge 的每 token 能量比 full **高 9.8%**；
+> bridge 质量**标「待测」不伪造**（H2O 在 Qwen2 上 NaN，已禁跑）；环境指纹覆盖
+> ECC / L2 / NUMA / PCIe / driver；**未测项在 §9 一次性列清**。
+
 > 本文档记录本仓库的**真实数据来源与诚实边界**：每一处数字都标注了
 > 真实 / 待测 / 需凭据，**绝不伪造**。
 >
@@ -23,20 +28,23 @@
 
 ## 2. 真实离线回放（负载段校正 + 吞吐归一）
 
-`eval/replay_energy_correct.py`，真实 UK 碳曲线驱动 CASB 系列策略：
+`eval/replay_energy_correct.py`，真实 UK 碳曲线驱动 CASB 系列策略。
 
-| policy | 旧称（已撤回） | **修正后** |
-|---|---|---|
-| Always-Full | 0.00% | 0.00% |
-| Always-Bridge | +34.15% | **−9.76%** |
-| CASB | +3.08% | **−0.63%** |
-| Oracle | +7.46% | −4.48% |
-| FixedPeriod-4 | +17.07% | **−4.54%** |
+**为什么符号会翻转（先看这一句，再看数字）**：**三重口径误差叠加** ——
+① bridge 功耗用了**从未实测**的估算值 120 W；② 「省电」实为**占空比差异**（full 91% vs bridge 83% 负载）；
+③ 按**功率**计而非按**每 token 能量**计，漏掉 12.8% 的吞吐惩罚。
+逐个修好后，所有用 bridge 的策略都从"省碳"变成**更耗碳**。详见 `PAPER.md` §6.1–6.4。
 
-> **符号翻转**：所有用 bridge 的策略都比 Always-Full 更差。三重误差叠加
-> （估算功耗 + 占空比差异 + 缺吞吐归一），详见 `PAPER.md` §6.1–6.4。
+| policy | 旧称（已撤回） | **修正后** | 翻转原因 |
+|---|---|---|---|
+| Always-Full | 0.00% | 0.00% | —（基线）|
+| Always-Bridge | +34.15% | **−9.76%** | ①+②+③ 全中 |
+| CASB | +3.08% | **−0.63%** | ①（估算功耗进了头条）+③ |
+| Oracle | +7.46% | −4.48% | ③ |
+| FixedPeriod-4 | +17.07% | **−4.54%** | ②（占空比差异）|
+
 > 更根本的是：该实验在低负载单实例上跑，**99% 的碳是空闲基线**，而精度切换
-> 碰不到空闲基线（`LEVER_AUDIT.md` §E 的 σ 框架）。
+> 碰不到空闲基线（`LEVER_AUDIT.md` §E 的 σ 框架）——所以**即使口径全对，这条路也不通向省碳**。
 
 ## 3. 真实质量评测（full 已实测；bridge 线已撤回）
 
@@ -118,10 +126,47 @@ bash scripts/run_casb_full.sh
 >
 > **环境指纹（2026-10 新增）**：每份采集还带 `ENV.json`，并在 `MANIFEST.environment`
 > 里留下 `env_hash` / `q_hash` / `state_hash`（`casb/measurement/env.py`）。
-> 覆盖 ECC 开关、**L2 cache 大小**、GPU 的 **NUMA 挂点**、VBIOS、板号/料号、PDI、
-> Inforom/ECC 对象版本、PCIe 链路、最大时钟、功率上下限、MIG/persistence、
-> CPU 型号与微码、NUMA 切分、driver/CUDA/torch 版本。
 > 理由：**同型号 ≠ 同环境** —— 两张 A800 采的 CSV 对不上时，先比指纹再谈复现；
 > `python -m casb.measurement.env --diff a/ENV.json b/ENV.json` 会逐字段指出差异。
-> A800 实测真值举例：ECC `Disabled`、L2 **40.0 MiB**（只能从 CUDA 拿，nvidia-smi 给 `N/A`）、
-> GPU 在 **NUMA node 0**、PCIe **gen4 x16**、SM 108 / CC 8.0。
+
+**A800 实测真值（记录值，出处 `RUN_ON_A800.md` §3.2 与 `casb/measurement/env.py` 的实测注释）：**
+
+| 字段 | A800 真值 | 从哪来 |
+|---|---|---|
+| ECC mode | `Disabled` | `nvidia-smi -q`（`ecc.mode.current`）|
+| **L2 cache** | **40.0 MiB** | **CUDA**（`torch.cuda.get_device_properties`）——`nvidia-smi` 只给 `SRAM L2 : N/A`，`l2_cache_size` 不是合法 query 字段 |
+| GPU 的 NUMA 挂点 | node **0**（local CPUs `0-27,56-83`）| **sysfs** `/sys/bus/pci/devices/<bdf>/numa_node`（nvidia-smi 的 BDF 必须先归一化，否则静默读成 `None`）|
+| PCIe 链路 | **gen4 x16** | `nvidia-smi --query-gpu=pcie.link.gen.max,pcie.link.width.max` |
+| SM 数 | **108** | `nvidia-smi`（`multi_processor_count`）|
+| Compute capability | **8.0** | CUDA |
+| 卡型 | A800 80GB PCIe | `nvidia-smi` |
+
+> ⚠️ **库内没有 A800 的 `ENV.json`——这是已知缺口，如实标注。** 指纹功能是 2026-10 之后加的，
+> 而那次采集留下的 `casb-real/MANIFEST_real.json` 的 `environment` 段里**只有**
+> `hostname` / `cmdline` / `gpu_indices` / `load_type`，**没有三个哈希**。库内唯一的 `ENV.json`
+> 是 `data/measurements/e2e_smoke/ENV.json`：一份**脱敏的无 GPU 冒烟夹具**
+> （`gpu_available: false`，GPU 字段全为 `null`），用途是验证采集链与哈希在**没有卡**的机器上
+> 也能跑通。⇒ 上表是**记录值**；**可复现的是采集机制，不是那份 JSON**。
+
+## 9. 未测清单（一次列清，不必在别处找）
+
+**本仓库没测的：**
+
+| 未测项 | 为什么 | 影响哪条结论 |
+|---|---|---|
+| **主机 / 节点级功耗** | 容器内无插座/BMC（E2 未跑）| 门控 33.7% 只是 **GPU 口径**，是节点级**上界** |
+| **实例级 standby 与冷启动** | 云控制面动作，容器内测不到 | σ→1 的场景只能写成**条件项**，不能写成结果 |
+| **continuous batching** | 实例无 vllm 且磁盘不足（E3 未跑）| 层级表**只对静态批成立**，延迟被高估 |
+| **fp8 / int8 与 KV 量化** | 同上，完全没测 | 「batch 之外没有一阶杠杆」的范围限定 |
+| **限功耗 / DVFS** | `nvidia-smi -pl` 返回 `Insufficient Permissions`（E5 未跑）| 限功耗是**抬高 σ** 还是只是节流，未知 |
+| **K>4 的共驻**；**共驻下的尾延迟** | 未做 | 73.5% 只在 K≤4、且未计尾延迟 |
+| **UK 以外的电网** | CAISO 只有年度常量；France 缺凭据 | 全部碳数字限于 UK 2024 时序 |
+
+**测了但**不**给结论的：**
+
+- **bridge 质量**：H2O 稀疏 attention 在 Qwen2 / transformers 5.16 上多轮实测 NaN ⇒
+  **已禁跑**（`_ppl_bridge` 拒绝），标「待测」；DSA 稀疏的 cos 相似度仅 0.32–0.46，会掉质量，
+  属 bridge 的预期代价，如实标注而非隐瞒。
+- **参数消融的绝对减排%**（§6）：旧口径，只可引用趋势方向与决策层产物。
+
+**测了、结论是可引用的：** 见 `README.md` §0 的实测/探针总览（E1/E4/截止期扫描/共驻/冷启动/闭环/P1–P5）。

@@ -221,3 +221,49 @@ def test_readme_says_what_was_done() -> None:
 def test_paper_points_at_the_experiment_protocol(paper: str) -> None:
     assert "EXPERIMENTS.md" in paper, "论文必须指向 EXPERIMENTS.md"
     assert "A.5" in paper, "论文必须有 §A.5（待跑实验规格）"
+
+
+# ---------------------------------------------------------------------------
+# 门面上的数字必须可复核
+# ---------------------------------------------------------------------------
+
+def test_readme_quotes_the_real_test_count() -> None:
+    """README 里写的测试条数必须与 `pytest --collect-only` 的真实条数一致。
+
+    存在理由：README 曾写「139 次提交」「656 条断言」——两个数都是**手抄**的，
+    前者随每次提交漂、后者随每次加测试漂（656 实际是 658）。本仓库为「数字只许有
+    一处来源」专门建了 `eval/canonical.py`，却在门面上又手抄了一次。
+    这条守卫兜底：**门面上的数字必须能被读者一条命令复核**。
+
+    ⚠️ 用 `--collect-only` 而不是真跑一遍：前者只收集、不执行，所以不会递归调用本测试。
+    """
+    import re
+    import subprocess
+    import sys
+
+    readme = read(README)
+    claimed = [int(m) for m in re.findall(r"(\d+)\s*(?:passed|条断言)", readme)]
+    assert claimed, "README 必须写出测试条数（30 秒版的 `pytest tests/ -q` 与工程规模行）"
+
+    out = subprocess.run([sys.executable, "-m", "pytest", "tests/", "--collect-only", "-q"],
+                         cwd=ROOT, capture_output=True, text=True)
+    m = re.search(r"(\d+)\s+tests?\s+collected", out.stdout)
+    assert m, f"无法从 pytest --collect-only 解析条数（stderr 末 200 字）：{out.stderr[-200:]}"
+    real = int(m.group(1))
+
+    bad = sorted({n for n in claimed if n != real})
+    assert not bad, (
+        f"README 写了 {bad}，而实际收集到 {real} 条测试。"
+        f"门面上的数字必须可复核——请同步 README 的每一处。")
+
+
+def test_readme_documents_the_figure_misreadings(readme: str) -> None:
+    """fig.3 的三个歧义点必须在图注里写清——图本身只放短标签。
+
+    这张图曾出现过一个真缺陷：棕线上写着「实测散点在这里跨过 50%」并指向 λ*_B1=28.5，
+    而散点实际在 λ≈34 处跨过（见 `tests/test_sigma_curve_annotations.py`）。
+    长解释因此从图上搬到图注——**图注就必须承担这三条**，否则读者还是会误读。
+    """
+    for token in ("λ*_{B=1}", "λ≈34", "绿圈", "红方块"):
+        assert token in readme, f"fig.3 的图注缺少「{token}」这一条说明"
+
