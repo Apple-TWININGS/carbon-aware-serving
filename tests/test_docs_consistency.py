@@ -2,8 +2,8 @@
 
 存在理由
 --------
-本仓库把同一批数字手抄在 README.md / RESULTS_PAPER.md / REPRODUCIBILITY.md /
-PAPER.md / MULTIMODAL_CASB.md / eval/summary.py 六处。每一次口径修正都只改了其中
+本仓库把同一批数字手抄在 README.md / REPRODUCIBILITY.md / PAPER.md /
+LEVER_AUDIT.md / eval/summary.py 多处。每一次口径修正都只改了其中
 一两处，于是文档之间开始互相矛盾：README 说 full = 178.1 W，回放脚本说 189.36 W，
 两者都自称「实测」。
 
@@ -78,7 +78,7 @@ def retraction_zones(text: str) -> list[tuple[int, int]]:
     """
     # ⚠️ 必须**跳过围栏代码块**。代码块里的 shell 注释以 `# ` 开头，
     # 会被标题正则误认为 Markdown 标题，从而把归档区间错误地截断。
-    # 实测踩过：RESULTS_PAPER.md 里 ``# --out /tmp/r.csv --power-full 178.1``
+    # 实测踩过：shell 注释行 ``# --out /tmp/r.csv --power-full 178.1``
     # 被当成一级标题，导致后面真正泄漏的数字落到区间之外。
     heads: list[tuple[int, int, str]] = []
     in_fence = False
@@ -180,13 +180,13 @@ def test_no_doc_claims_positive_carbon_saving_from_bridge() -> None:
             )
 
 
-def test_archive_banner_present_in_superseded_docs() -> None:
-    """旧稿必须带归档横幅，否则读者会当成现行结论。"""
-    for name in ("RESULTS_PAPER.md",):
-        p = ROOT / name
-        if not p.exists():
-            continue
-        head = read(p)[:1200]
-        assert "已归档" in head or "已撤回" in head or "归档" in head, (
-            f"{name} 缺少归档横幅"
-        )
+def test_retracted_headline_is_marked_as_retracted() -> None:
+    """撤回的头条（+3.08%）必须带着撤回语境留在文档里，而不是被悄悄删掉。
+
+    删掉它会让读者以为这个数从未存在过；正确的做法是留着并写明它为什么错。
+    """
+    for name in ("README.md", "PAPER.md"):
+        text = read(ROOT / name)
+        assert "3.08%" in text, f"{name} 必须保留被撤回的头条（作为反面引用）"
+        assert "撤回" in text or "retract" in text.lower(), \
+            f"{name} 里的 +3.08% 必须带撤回语境"

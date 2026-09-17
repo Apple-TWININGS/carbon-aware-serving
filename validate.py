@@ -6,17 +6,23 @@ errors = []
 def check(cond, msg):
     if not cond: errors.append(msg)
 
-# 1. 核心包存在
+# 1. 核心包与文档存在
 for p in ["casb/policy.py", "casb/bridging/selector.py", "casb/measurement/power.py",
           "casb/guardrail.py", "casb/serving/scheduler.py",
-          "physics/hmmp/reference.py", "physics/hmmp/torch_version.py",
-          "attic/README.md", "eval/pareto.py", "tests/test_policy.py",
-          "configs/uk_grid.yaml", "scripts/serve_casb.py"]:
+          "eval/canonical.py", "eval/pareto.py", "tests/test_policy.py",
+          "configs/uk_grid.yaml", "scripts/serve_casb.py",
+          "README.md", "PAPER.md", "LEVER_AUDIT.md", "EXPERIMENTS.md"]:
     check(os.path.exists(os.path.join(ROOT, p)), f"missing: {p}")
 
-# 2. CASB 不反向 import physics（单向边界）
+# 2. 已删除的东西不得复活（它们属于别的项目，或已被撤回）
+for gone in ["paper.tex", "RESULTS_PAPER.md", "FORMULA_AUDIT.md", "DSA_BASELINE.md",
+             "MULTIMODAL_CASB.md", "attic", "physics"]:
+    check(not os.path.exists(os.path.join(ROOT, gone)),
+          f"应已删除（与本期论文无关 / 已撤回）: {gone}")
+
+# 3. casb 不反向 import 业务脚本（单向边界）
 def imports(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         tree = ast.parse(f.read())
     imps = set()
     for n in ast.walk(tree):
@@ -30,13 +36,12 @@ for dirpath, _, files in os.walk(os.path.join(ROOT, "casb")):
     for fn in files:
         if not fn.endswith(".py"): continue
         path = os.path.join(dirpath, fn)
-        imps = imports(path)
-        bad = [i for i in imps if i.startswith("physics")]
-        check(not bad, f"casb 反向依赖 physics: {path} -> {bad}")
+        bad = [i for i in imports(path) if i.startswith(("remote", "scripts", "eval"))]
+        check(not bad, f"casb 反向依赖上层脚本: {path} -> {bad}")
 
-# 3. policy.py 单出口（Bug A 回归）：核心决策函数 update/step 至多一个带值 return。
+# 4. policy.py 单出口（Bug A 回归）：核心决策函数 update/step 至多一个带值 return。
 #    允许 __init__ 与纯 early-return guard（无值 return），其余函数最多 1 个带值 return。
-src = open(os.path.join(ROOT, "casb/policy.py")).read()
+src = open(os.path.join(ROOT, "casb/policy.py"), encoding="utf-8").read()
 tree = ast.parse(src)
 for fn in ast.walk(tree):
     if not isinstance(fn, ast.FunctionDef):
@@ -50,22 +55,6 @@ for fn in ast.walk(tree):
     else:
         # 其他函数允许 early guard（0 个带值 return 也算合规）
         check(len(valued) <= 1, f"多出口: {fn.name}")
-
-# 4. physics 两版签名一致（Bug B 回归）
-ref = ast.parse(open(os.path.join(ROOT, "physics/hmmp/reference.py")).read())
-tor = ast.parse(open(os.path.join(ROOT, "physics/hmmp/torch_version.py")).read())
-ref_sig = {n.name: [a.arg for a in n.args.args][1:]
-           for n in ast.walk(ref) if isinstance(n, ast.FunctionDef)}
-tor_sig = {n.name: [a.arg for a in n.args.args][1:]
-           for n in ast.walk(tor) if isinstance(n, ast.FunctionDef)}
-for name, args in ref_sig.items():
-    check(name in tor_sig and tor_sig[name] == args,
-          f"签名不一致 {name}: numpy={args} torch={tor_sig.get(name)}")
-
-# 5. attic 不含核心调度（rl_trainer 已剔除）
-for fn in ["rl_trainer.py", "rl_train.py"]:
-    check(not os.path.exists(os.path.join(ROOT, "attic", fn)),
-          f"应已剔除: {fn}")
 
 if errors:
     print("VALIDATION FAILED:")

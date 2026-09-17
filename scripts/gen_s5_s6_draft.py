@@ -4,7 +4,7 @@
 与 `gen_s4_draft.py` 同一纪律：**所有数字从产物现读现写，不手抄**。
 手抄一次，之后产物更新表格不跟着动——那正是本仓库反复吃亏的地方。
 
-产出（均为新文件，不触碰已归档的 paper.tex / PAPER.md）：
+产出（**不入库**，用一次生成一次；不触碰 `PAPER.md`）：
     paper_hotcarbon/table2_capacity.tex     共驻 + 门控（§5）
     paper_hotcarbon/table3b_thermal.tex     热历史偏差（§6）
     CASB_S5_S6_draft.md                     §5 + §6 草稿

@@ -4,7 +4,7 @@
 为什么需要这个模块
 ------------------
 本仓库此前把同一批数字**手抄**在多处（`eval/summary.py` 的 REAL 字典、
-`README.md`、`RESULTS_PAPER.md`、`replay_energy_correct.py` 的常量，等等）。任何一次
+`README.md`、`replay_energy_correct.py` 的常量，等等）。任何一次
 口径修正都只改了其中一两处，于是文档之间开始互相矛盾——`README` 说 full 是 178.1 W、
 回放脚本说 189.36 W，而两者都自称「实测」。
 
@@ -279,7 +279,8 @@ GATEABLE_SPLIT_BAND_W = (CONTEXT_FLOOR_W, CONTEXT_ONLY_W)
 #
 # ⚠️ 本块的 CLOSED_LOOP 与 DEADLINE_SWEEP 都是**修复前阈值**跑的：`carbon_mean` 用的是
 # 「偏移→轨迹末尾」的均值而不是视界窗口均值，`carbon_threshold` 因此偏松
-# （见 FORMULA_AUDIT.md 的 F1）。引用时只能引其**能量与选择**两列；碳账面列需重跑。
+# （修正记录见本块的 DEADLINE_SWEEP 与 eval/deadline_report.py）。
+# 引用时只能引其**能量与选择**两列；碳账面列需重跑。
 # `data/results/pilot_a800.json`（= 同一轮 12h 运行的中间产物，由 scripts/fetch_pilot.py 取回）
 # 是这条记录的原始凭据：它的 carbon_mean=125.119 正是**年均值**，而该 12h 视界的真实均值
 # 是 60.21 gCO2/kWh —— 这就是为什么「五次唤醒都远低于均值」那句话在正确基线下不成立。

@@ -6,9 +6,13 @@
 那正是本仓库反复吃亏的地方（PROVENANCE 引用已删除文件、README 数字与产物不匹配）。
 本脚本从产物现读现写，并在表注里写明每个数的来源。
 
-只写两个文件，且都是**新文件**，不触碰已归档的 `paper.tex`、`PAPER.md`：
+按需生成 HotCarbon 新稿的 §4 草稿与 LaTeX 表（**产物不入库**，用一次生成一次）。
+它的上游是 `data/results/load_regime_a800.json`，不触碰 `PAPER.md`：
     paper_hotcarbon/table1_sigma.tex   LaTeX 表
-    CASB_S4_draft.md                    §4 草稿（Markdown，便于并入骨架）
+    CASB_S4_draft.md                    §4 草稿（Markdown，便于并入正文）
+
+⚠️ 草稿里的 σ 用的是**每个散点自己的能效配置**，与正文头条的 σ < 0.4%
+（B=256 口径）**不是同一个量**，引用时必须带三元组，见 `eval/sigma.py`。
 
 用法：python scripts/gen_s4_draft.py
 """

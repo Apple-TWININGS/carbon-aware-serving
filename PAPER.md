@@ -696,7 +696,8 @@ is almost nothing for a scheduler to win, however well it schedules.
 
 A second window (offset 746 h, 6 simulated hours, 240×, λ = 4 tok/s) sweeps the deadline from 0.5 h
 to 6 h. This is the **post-fix** run: the wake threshold is computed on the corrected carbon basis
-(`FORMULA_AUDIT.md`, F1). The basis matters doubly here, because it sets both the threshold and the
+(the pre-fix basis is recorded, with its correction, in `eval/canonical.py` and
+`eval/deadline_report.py`). The basis matters doubly here, because it sets both the threshold and the
 price of the unshiftable floor (c̄ 121.3 → 102.4 gCO₂/kWh; threshold 87.0 → 61.1).
 
 | Config | D | windows | tokens | completion | total energy (J) | **J/token\*** | **gCO₂/1Mtok\*** | wake carbon |
@@ -1191,9 +1192,7 @@ paper's thesis and its refutation. Full protocols, cost estimates and reporting 
 | **E4** | Repeatability: n ≥ 5 independent runs per configuration with a single-session idle calibration, reporting confidence intervals | `remote/repeat_and_ci.py`, `eval/uncertainty.py` | ✅ **ran** (§4.5, §4.5.1): the three headline numbers survive; batch span 75.1× [72.8, 77.4] against the paper's 70.6×; gating saving 32.9% [30.7, 35.1] containing 33.7%; closed−gated +0.04% [0.039%, 0.053%] containing 0.03% | The resolution floor of §4.5. Acceptance: replaces §4.5's "not resolvable" rows with measured CIs; any claim whose CI spans zero is reported as a null result. |
 | **E5** | Is the carbon saving larger under a power cap? Three arms — cgroup-limited, unfettered control, and always-on baseline — at fixed quota | `remote/probe_power_limit.py` | ⏳ not run — `nvidia-smi -pl` returns `Insufficient Permissions` in the container, and the script refuses to fabricate a value | Whether the inequality `(P₁−P_idle)/(P₀−P_idle) < thr₁/thr₀` holds in practice, which decides whether a DCIM power cap *raises* σ or is a throttle in disguise. Specified in `DIRECTIONS.md` §3. |
 
-**Retracted:** CASB's +3.08% headline (§6.1–6.2). An earlier draft also retracted a perplexity
-figure for windowed sparse attention; that result is not about carbon and lives in
-`DSA_BASELINE.md`.
+**Retracted:** CASB's +3.08% headline (§6.1–6.2).
 
 ### A.6 Environment fingerprint: what makes two collections comparable
 

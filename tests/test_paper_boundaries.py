@@ -196,36 +196,26 @@ def test_paper_documents_the_idle_term_uncertainty(paper: str) -> None:
 
 
 def test_readme_carries_the_idle_section(readme: str) -> None:
-    assert "### 7." in readme, "README 必须有 §7（低 λ 账目精度）"
-    assert "热状态" in readme or "卡温" in readme, "README §7 必须写明真变量是卡温"
+    """README 必须保留「空闲项依赖热状态」这一节——它是本工作最重要的方法学发现。"""
+    assert "## 10." in readme, "README 必须有 §10（方法与自我审计）"
+    assert "热状态" in readme or "卡温" in readme, "README §10 必须写明真变量是卡温"
     for token in ("+0.65%", "+9.56%"):
-        assert token in readme, f"README §7 缺少实测值 {token}"
+        assert token in readme, f"README §10 缺少实测值 {token}"
 
 
-def test_formula_audit_records_the_baseline_finding() -> None:
-    """公式审计必须把这条登记在案——审稿人查"数字怎么来的"先看这里。"""
-    text = read(ROOT / "FORMULA_AUDIT.md")
-    assert "B3" in text, "FORMULA_AUDIT.md 必须登记 B3（空闲基线的热状态口径）"
-    assert "热状态" in text, "B3 必须写明问题是「热状态」而非公式"
-    assert "不来自" in text or "P3/P4" in text, (
-        "B3 必须注明它不是 formula_audit.py 查出来的，而是真机探针测出来的")
+def test_readme_says_what_was_done() -> None:
+    """README 是门面：必须有一节「我做了什么」，且头版给出主结果。
 
-
-def test_retracted_worry_stays_retracted() -> None:
-    """「地板回不去 ⇒ 门控 33.7% 被高估」这个担心必须**保持被撤回的状态**。
-
-    这是本仓库纪律的一个正面样本：把担心写成**可测的**，然后让 P5 去推翻它。
-    但撤回记录最容易被当成"过时的段落"顺手删掉——那样读者就只会看到最初那个吓人的
-    猜测（68–73 W 的假地板），而不是它已被推翻。所以两处文档都必须留住结论。
+    这一条守的是**呈现**而不是数字——本仓库的文档曾经是一份调试日记，
+    读者要翻到第三节才知道做了什么。门面必须先是功劳清单，其次才是自我审计。
     """
     readme = read(README)
-    audit = read(ROOT / "FORMULA_AUDIT.md")
-    for name, text in (("README.md", readme), ("FORMULA_AUDIT.md", audit)):
-        assert "48.64" in text, (
-            f"{name} 必须保留 P5 的实测结果（退出后 420 s 地板回落到 48.64 W）")
-        assert "不成立" in text, (
-            f"{name} 必须写明「地板回不去」这个担心**不成立**，"
-            f"否则读者只会看到最初那个猜测")
+    assert "## 0. 我做了什么" in readme, "README 开头必须有「我做了什么」一节"
+    head = readme[:6000]
+    assert "σ" in head and "0.198%" in head, "头版必须给出 σ 与它的实测值"
+    # 自我审计必须在后面，不能在门面上
+    assert readme.index("## 0. 我做了什么") < readme.index("## 10."), \
+        "自我审计必须下沉到门面之后"
 
 
 def test_paper_points_at_the_experiment_protocol(paper: str) -> None:

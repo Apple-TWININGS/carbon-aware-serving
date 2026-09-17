@@ -146,12 +146,6 @@ def section_superseded() -> None:
 
 def section_retracted() -> None:
     hr("已撤回的结论（勿再引用为科学发现）")
-    print("  · 「窗口化稀疏 attention 在 Qwen2 上 PPL 崩到 141,978，")
-    print("     说明其对 LLM 语义建模不够」")
-    print("     状态: 撤回 —— 141,978 是数值 bug（logits 含 NaN/Inf）")
-    print("     依据: eval/probe_dsa.py 已报警；修复后 PPL 回到可用区间")
-    print("     修正后: window=256 → PPL 32.10（2.385×，唯一真正稀疏的工作点）")
-    print("             window>=300 → PPL 13.45（覆盖率≈全连接，不省算力）")
     print("  · 「Always-Bridge 省碳 34.15%、CASB 省 3.08%」")
     print("     状态: 撤回 —— 见上方 SUPERSEDED 的三条口径错误")
 
