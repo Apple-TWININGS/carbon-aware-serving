@@ -19,7 +19,7 @@ $$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强�
 进程退出式门控（**33.7%**，GPU 口径）。
 
 **证据。** 每个数字都带产出脚本与口径，`eval/canonical.py` 是**唯一事实来源**，
-测试全绿（`pytest tests/ -q` → **665 passed**，0 skipped，可自行复核）；
+测试全绿（`pytest tests/ -q` → **666 passed**，0 skipped，可自行复核）；
 完整论文见 [`PAPER.md`](PAPER.md)（含一次自我撤回）。
 
 ![σ(λ) 实测相图](figures/fig3_sigma_curve.png)
@@ -66,7 +66,7 @@ $$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强�
 
 **工程规模**：`remote/` 23 脚本 / 9,287 行（A800 真机 harness）· `eval/` 35 脚本 / 7,261 行
 （口径层与出图）· `scripts/` 30 脚本 / 3,114 行（采集与远端通道）· `tests/` 25 模块
-（665 条断言）· `casb/` 18 模块 / 1,441 行（核心库）· `data/results/` 67 份实测产物。
+（666 条断言）· `casb/` 18 模块 / 1,441 行（核心库）· `data/results/` 67 份实测产物。
 
 **作者与分工**：单人项目。`git shortlog -sn` 只有一行（本仓库全部提交来自同一作者），
 全部真机实验、测量协议、口径层与测试守卫由作者完成。

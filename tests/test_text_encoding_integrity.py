@@ -18,6 +18,15 @@
 
 仓库已有的 `tests/test_console_encoding.py` 守的是**控制台**打不出来；
 本文件守的是**文件内容**被写坏。两者是同一个大坑的两个入口。
+
+逃生口（`mojibake-ok`）
+----------------------
+本检查只看字符、不看语境，所以**文档里引用乱码例子**会被误判。
+需要引用时，在那一行加注释标记 `mojibake-ok`，该行整行跳过：
+
+    「—」被读成「鈥?」  <!-- mojibake-ok: 这是举例，不是损坏 -->
+
+不设这个口子的话，下一个人只能删掉守卫才能写这段文档 —— 那守卫就白建了。
 """
 from __future__ import annotations
 
@@ -40,6 +49,9 @@ MOJIBAKE_CHARS = "鈥锛銆鐨鏄璁鍜浣鎴涔涓兘涓嶆槸鏂囦欢"
 #: 本文件自己要写这些字（用于反向对照），跳过自查。
 SELF = Path(__file__).resolve()
 
+#: 逃生口：带此标记的行整行跳过（用于文档**引用**乱码例子，见模块 docstring）。
+MOJIBAKE_OK = "mojibake-ok"
+
 
 def iter_text_files() -> list[Path]:
     out = []
@@ -54,8 +66,12 @@ def iter_text_files() -> list[Path]:
 
 
 def mojibake_hits(text: str) -> list[str]:
-    """返回文本里出现过的乱码特征字（去重、保序）。"""
-    return sorted({c for c in text if c in MOJIBAKE_CHARS})
+    """返回文本里出现过的乱码特征字（去重、保序）。
+
+    ⚠️ 带 `mojibake-ok` 标记的行整行跳过——那是**文档在引用乱码例子**，不是损坏。
+    """
+    scannable = "\n".join(ln for ln in text.splitlines() if MOJIBAKE_OK not in ln)
+    return sorted({c for c in scannable if c in MOJIBAKE_CHARS})
 
 
 def test_no_tracked_text_file_contains_gbk_mojibake() -> None:
@@ -97,3 +113,12 @@ def test_valid_utf8_decoding_alone_would_not_catch_it() -> None:
     sample = "".join(chr(c) for c in (0x9225, 0x950B, 0x9286)).encode("utf-8")
     assert sample.decode("utf-8")           # 解码不报错 —— 所以解码检查放行
     assert mojibake_hits(sample.decode("utf-8")), "但它显然是坏的"
+
+
+def test_escape_hatch_lets_a_document_quote_mojibake() -> None:
+    """逃生口必须真的管用，否则文档没法引用乱码例子，只能删守卫。"""
+    bad = "".join(chr(c) for c in (0x9225, 0x950B))
+    assert mojibake_hits(bad), "前提：这段确实会被判为乱码"
+    assert not mojibake_hits(f"{bad}  <!-- {MOJIBAKE_OK}: 这是举例 -->"), \
+        "带逃生标记的行应当整行跳过"
+
