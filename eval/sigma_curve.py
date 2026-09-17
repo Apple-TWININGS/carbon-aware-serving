@@ -288,7 +288,10 @@ def print_tables(doc: dict, ref: dict) -> dict:
           f"{_fmt(_num(meas.get('gating_ceiling_tok_s')), '.0f')} tok/s")
 
     print("\n[表 1] 负载点：σ 的算术（份额由 Δe 与 P_idle/λ 两个实测项决定）")
-    hdr = (f"  {'λ目标':>8}{'λ实测':>10}{'batch':>7}{'P_idle/λ':>10}{'Δe实测':>10}"
+    # ⚠️ 列名用 λ_target / λ_real，与 PAPER.md 的 Table 7.1、eval/sigma.py 的术语一致。
+    # 此前写的是「λ目标 / λ实测」，读论文的人拿图上的 4 去对表里的 2.9 时会对不上号
+    # ——同一批点、两套 λ 口径，这正是本仓库反复栽的那类混淆。
+    hdr = (f"  {'λ_target':>10}{'λ_real':>10}{'batch':>7}{'P_idle/λ':>10}{'Δe实测':>10}"
            f"{'份额(Δe)':>11}{'份额(空闲)':>12}{'E/N实测':>10}{'E/N模型':>10}"
            f"{'偏差':>9}")
     print(hdr)
@@ -319,7 +322,7 @@ def print_tables(doc: dict, ref: dict) -> dict:
               f"Δe={_fmt(_num(r.get('delta_e_J_per_tok')), '.5f')} J/tok")
     sat = [r for r in load_rows if r.get("saturated")]
     if sat:
-        print("  ⚠️ 饱和点（到达超过本机能力，λ实测 < λ目标；网格里那一行的自变量取 λ实测）："
+        print("  ⚠️ 饱和点（到达超过本机能力，λ_real < λ_target；网格里那一行的自变量取 λ_real）："
               + ", ".join(f"{_num(r.get('lam_target')):g}→"
                           f"{_num(r.get('tok_per_s')):.0f}" for r in sat))
 
@@ -345,7 +348,7 @@ def print_tables(doc: dict, ref: dict) -> dict:
     # 每个散点的三元组：**这是本文件相对旧版的实质变化**——表 1 的每一行现在
     # 都带自己的口径，不再是一个裸 σ。
     print("\n  [三元组] 表 1 每个散点的完整口径（引用该点的 σ 时必须带上）")
-    print(f"    {'λ目标':>8}{'λ实测':>10}{'配置':>10}{'基线':>8}"
+    print(f"    {'λ_target':>10}{'λ_real':>10}{'配置':>10}{'基线':>8}"
           f"{'Δe J/tok':>11}{'搬不动 J/tok':>13}{'σ':>10}")
     for row in row_triplets:
         print(f"    {row['lam_target_tok_s']:>8.0f}{row['lam_real_tok_s']:>10.2f}"
