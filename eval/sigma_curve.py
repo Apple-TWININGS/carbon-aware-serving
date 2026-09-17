@@ -140,6 +140,25 @@ def _num(x, default=float("nan")) -> float:
     return float(x) if isinstance(x, (int, float)) and x == x else default
 
 
+def scatter_crossing(rows: list[dict], level: float = 0.5) -> float | None:
+    """实测散点（每点用自己的 Δe）跨过 ``level`` 的 λ，按 log λ 线性插值。
+
+    ⚠️ **这是从画出来的点算出来的数，不是 λ*_B1。** 两者数值接近、但差约 1.2 倍：
+    λ*_B1 = P_idle/Δe(B=1) = 28.5 tok/s，而散点实际在 **λ≈34** 处跨过 50%
+    （因为散点的 y 是各点自己的 Δe，x 是 λ_target，两者都不是 B=1 的纯解析式）。
+    图上此前直接把 28.5 写成「散点在这里跨过 50%」——**图里写的话必须由图里的点算出来**，
+    否则就是又一处「文档与产物漂移」，只不过这次漂在 PNG 上。
+    """
+    pts = sorted((_num(r.get("lam_target")), _num(r.get("optimizable_share_realized")))
+                 for r in rows if r.get("kind") == "load")
+    pts = [(x, s) for x, s in pts if x == x and s == s and x > 0]
+    for (x0, s0), (x1, s1) in zip(pts, pts[1:]):
+        if s0 != s1 and (s0 - level) * (s1 - level) <= 0:
+            f = (level - s0) / (s1 - s0)
+            return math.exp(math.log(x0) + f * (math.log(x1) - math.log(x0)))
+    return None
+
+
 def sigma_of(delta_e: float, idle_J_per_tok: float) -> float:
     """σ = Δe/(P_idle/λ + Δe)。**仅供画曲线用**——它拿不到三元组，故不返回 SigmaTriplet。
 
@@ -306,16 +325,20 @@ def print_tables(doc: dict, ref: dict) -> dict:
 
     # ⚠️ 这张图（与表 1）里**同时活着两套 σ 口径**，读之前必须知道哪一列是哪一套。
     ls_b1 = _num(ref.get("lam_star_b1_tok_s"))
+    cross = scatter_crossing(load_rows)
     band_hi = ref["lam_star_tok_s"] / 99.0
     print("\n  [口径警告] 表 1 与 fig.3 里有两套 σ：")
     print(f"    · **B={ref['batch']} 模型**口径（Δe={ref['delta_e_J_per_tok']:.5f} J/tok）："
           f"λ*={ref['lam_star_tok_s']:.1f} tok/s，σ<1% 的区间是 λ<{band_hi:.1f} tok/s")
     print(f"    · **各点自己实测的 Δe**口径（低负载下自然只凑到 batch≈1，"
           f"Δe(B={ref.get('batch_min')})={_num(ref.get('delta_e_b1_J_per_tok')):.4f} J/tok）："
-          f"散点在 λ*_B1={ls_b1:.1f} tok/s 处跨过 50%")
-    print(f"    ⇒ 实测散点跨 50% 的位置（λ≈{ls_b1:.0f}）比红线（λ*={ref['lam_star_tok_s']:.0f}）"
-          f"靠左 **{ref['lam_star_tok_s'] / ls_b1:.0f} 倍**；红线所在处实测 σ≈"
+          f"散点在 λ≈{_fmt(cross, '.0f')} tok/s 处跨过 50%（由散点自己插值算出）")
+    print(f"    ⇒ 实测散点跨 50% 的位置（λ≈{_fmt(cross, '.0f')}）比红线（λ*={ref['lam_star_tok_s']:.0f}）"
+          f"靠左约 **{ref['lam_star_tok_s'] / cross:.0f} 倍**；红线所在处实测 σ≈"
           f"{100 * _num(next((r.get('optimizable_share_realized') for r in load_rows if _num(r.get('lam_target')) == 2016.0), float('nan'))):.0f}%，不是 50%。")
+    print(f"    ⚠️ 散点跨 50% 的 λ（≈{_fmt(cross, '.0f')}）与 λ*_B1={ls_b1:.1f} 是**两个不同的数**："
+          f"前者由画出来的点插值得到，后者是 P_idle/Δe(B=1) 的解析值。"
+          f"图上只能标前者——标后者就是让图说一句它没画出来的话。")
     print("    这不是矛盾，是两套口径：低负载下服务凑不出满批，Δe 大 2–3 个数量级。"
           "引用 λ* 时必须写明是哪一档 batch 的 λ*。")
 
@@ -457,6 +480,7 @@ def print_tables(doc: dict, ref: dict) -> dict:
           "CPU/DRAM 的功率**未测**——那是 E2 的题目。写论文时必须标注。")
     return {"load_rows": load_rows, "measures": measure, "ref": ref,
             "ceiling_run_tok_s": ceiling_run, "lam_star_run": lam_star_run,
+            "scatter_cross": scatter_crossing(load_rows),
             "row_triplets": row_triplets}
 
 
@@ -492,13 +516,16 @@ def _labels(zh: bool) -> dict:
             "model": r"模型 $\sigma=\Delta e/(P_{idle}/\lambda+\Delta e)$（canonical 的 Δe）",
             "model_ref": r"模型（本轮实测 $\Delta e_{ref}$）",
             "share": r"实测份额（该点自己的 Δe，随负载自然凑批）",
-            "meas": r"实测 $\sigma$（两策略对照反解）",
+            "meas": r"实测 $\sigma$（两策略反解）",
+            "meas_note": "红方块：两策略反解，两条策略在此不可区分",
             "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
-            "lamstar_note": "σ=50% 分界：空闲项与 Δe 交换主导权",
+            "lamstar_note": "（σ=50% 分界）",
             "lamstar_b1": r"$\lambda^*_{B=1}=P_{idle}/\Delta e(1)$",
-            "lamstar_b1_note": "低负载下服务自然只凑到 batch≈1\n实测散点在这里跨过 50%",
+            "lamstar_b1_note": "（batch≈1 档）",
             "gate": r"$\lambda_{gate}$：进程退出式门控上限",
-            "band": "σ<1%（按 B=256 模型口径）\n时间选择兑现不了的区间：本仓库全部活环实验在此（λ=4）\n注：绿圈用各点自己的 Δe，可以高于此带",
+            "band": "σ<1%：时间选择兑现不了的区间\n本仓库全部活环实验在此（λ=4）",
+            "share_note": "注：绿圈用各点自己的 Δe（随负载自然凑批），\n"
+                          "低负载处因此高于蓝线；蓝线固定用 canonical Δe",
             "repo": r"本仓库活环实验 $\lambda$=4（论文口径）",
             "ceiling": "实测吞吐上限",
         }
@@ -510,12 +537,15 @@ def _labels(zh: bool) -> dict:
         "model_ref": r"model (this run's measured $\Delta e_{ref}$)",
         "share": r"measured share (that point's own Δe; batching emerges with load)",
         "meas": r"measured $\sigma$ (two-policy inversion)",
+        "meas_note": "red square: two-policy inversion; the policies are indistinguishable here",
         "lamstar": r"$\lambda^*=P_{idle}/\Delta e$",
-        "lamstar_note": "sigma=50%: standby term and Δe swap dominance",
+        "lamstar_note": "(sigma=50% crossover)",
         "lamstar_b1": r"$\lambda^*_{B=1}=P_{idle}/\Delta e(1)$",
-        "lamstar_b1_note": "at low load the service only ever forms batch~1\nthe measured points cross 50% here",
+        "lamstar_b1_note": "(batch~1 branch)",
         "gate": r"$\lambda_{gate}$: per-window process-exit gating ceiling",
-        "band": "sigma<1% (B=256 model convention)\nwhere time-shifting cannot pay off; all repo live-loop runs sit here (lambda=4)\nNB: green circles use each point's own Δe and may sit above this band",
+        "band": "sigma<1%: where time-shifting cannot pay off\nall repo live-loop runs sit here (lambda=4)",
+        "share_note": "NB: green circles use EACH POINT'S OWN Δe (batching emerges with load),\n"
+                      "so they sit above the blue line at low load; the blue line fixes canonical Δe",
         "repo": r"repo live-loop $\lambda$=4 (paper convention)",
         "ceiling": "measured throughput ceiling",
     }
@@ -594,7 +624,7 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
     ceiling = info["ceiling_run_tok_s"]
     if not (ceiling == ceiling):
         ceiling = ref["ceiling_tok_s"]
-    x_lo = max(min(lams + [4.0]) / 2.0, 0.5)
+    x_lo = max(min(lams + [4.0]) / 2.5, 0.5)
     x_hi = max(max(lams + [ceiling]), lam_star) * 1.6
 
     def curve(de: float):
@@ -632,23 +662,38 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
             msx.append(lam)
             msy.append(max(m["sigma"], 1e-6) * 100)
     if msx:
-        ax.plot(msx, msy, "s", ms=8, color="#d62728", label=L["meas"], zorder=5)
+        ax.plot(msx, msy, "s", ms=9, color="#d62728", label=L["meas"], zorder=5)
+        # ⚠️ 读者会找「第二个点」。必须说清为什么只有一个：它不是一条策略曲线，
+        # 而是**由两条策略的闭环对照反解出来的一个 σ**。
+        ax.annotate(L["meas_note"], xy=(max(msx), max(msy)),
+                    xytext=(max(msx) * 2.0, 0.20), fontsize=8, color="#a02020",
+                    ha="left", va="center", zorder=7,
+                    arrowprops=dict(arrowstyle="->", color="#a02020", lw=0.9))
 
     # σ<1% 的「实验区间」：由曲线自身求出（σ=1% ⇒ λ = λ*/99），不是外部数字
     lam_one_pct = lam_star / 99.0
     if lam_one_pct > x_lo:
         ax.axvspan(x_lo, lam_one_pct, color="#ffd9d9", alpha=0.55, zorder=0)
-        ax.annotate(L["band"], xy=(math.sqrt(x_lo * lam_one_pct), 0.35),
+        ax.annotate(L["band"], xy=(math.sqrt(x_lo * lam_one_pct), 3.0),
                     ha="center", va="center", fontsize=8.5, color="#8c2f2f",
                     zorder=6)
 
+    # 绿圈为什么在低负载处高于蓝线——放在**曲线下方的大片空白**里，不去挤左下角。
+    # ⚠️ 框宽约 1.4 个数量级，所以起点必须留出右侧余量，否则文字会被右边界截断
+    # （第一版放在 x≈3658 起，第二行就被切掉了半句）。
+    if mx:
+        ax.annotate(L["share_note"], xy=(max(mx) * 0.068, 0.62), fontsize=8,
+                    color="#2ca02c", ha="left", va="center", zorder=6,
+                    bbox=dict(boxstyle="round,pad=0.3", fc="#f2fff2",
+                              ec="#2ca02c", lw=0.6, alpha=0.95))
+
     ax.axvline(lam_star, color="#d62728", ls="--", lw=1.6, zorder=2)
-    # ⚠️ 注释放在**右上方的空白处**，箭头短而清楚。
+    # ⚠️ 注释放在**曲线下方的空白**，箭头短而清楚。
     # 此前放在 y≈0.16%（紧跟轴底）且箭头从右侧文字回指 (lam_star, 0.28)，
     # 于是那条红色虚线箭头正好从第二行文字中间穿过去——看上去像给文字加了删除线。
     ax.annotate(f"{L['lamstar']}={lam_star:.0f} tok/s\n{L['lamstar_note']}",
-                xy=(lam_star, 1.5), xytext=(lam_star * 1.2, 3.0),
-                fontsize=9, color="#d62728", zorder=6,
+                xy=(lam_star, 1.2), xytext=(lam_star * 0.92, 3.6),
+                fontsize=9, color="#d62728", ha="right", zorder=6,
                 arrowprops=dict(arrowstyle="->", color="#d62728", lw=1.2))
 
     # 第二条 λ*：低负载下服务只凑到 batch≈1，实测散点跨 50% 的位置在这里。
@@ -656,16 +701,19 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
     lam_star_b1 = _num(ref.get("lam_star_b1_tok_s"))
     if lam_star_b1 == lam_star_b1 and lam_star_b1 > x_lo:
         ax.axvline(lam_star_b1, color="#8c564b", ls="-.", lw=1.5, zorder=2)
+        # ⚠️ 图上只写**短标签**。「实测散点跨 50% 的 λ 是多少」由图注给，
+        # 而且那个数必须由散点自己插值算出来（scatter_crossing），
+        # 不能拿 λ*_B1=28.5 顶替——两者差 1.2 倍（散点实际跨过在 λ≈34）。
         ax.annotate(f"{L['lamstar_b1']}={lam_star_b1:.1f} tok/s\n{L['lamstar_b1_note']}",
-                    xy=(lam_star_b1, 30.0), xytext=(lam_star_b1 * 1.25, 12.0),
-                    fontsize=8.5, color="#8c564b", zorder=6,
+                    xy=(lam_star_b1, 11.0), xytext=(lam_star_b1 * 0.92, 17.0),
+                    fontsize=8.5, color="#8c564b", ha="right", zorder=6,
                     arrowprops=dict(arrowstyle="->", color="#8c564b", lw=1.0))
 
     gate = _num(doc.get("measurements", {}).get("gating_ceiling_tok_s"))
     if gate == gate and gate > 0:
         ax.axvline(gate, color="#ff7f0e", ls=":", lw=1.8, zorder=2)
         ax.annotate(f"{L['gate']}≈{gate:.0f} tok/s",
-                    xy=(gate, 3.0), xytext=(gate * 0.9, 12.0), fontsize=8.5,
+                    xy=(gate, 3.0), xytext=(gate * 0.92, 7.0), fontsize=8.5,
                     color="#b35c00", ha="right", zorder=6)
 
     if 4.0 in lams:
@@ -675,16 +723,16 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
         # 而且和绿圈（9.7%，各点自己的 Δe）、红方块（两策略反解）凑成同一 x 上四个 σ 值。
         # 现在统一到论文口径：λ=4、P_idle 取 canonical、Δe 取 B=256。
         s4 = sigma_of(ref["delta_e_J_per_tok"], ref["p_idle_W"] / 4.0)
-        ax.plot([4.0], [max(s4, 1e-6) * 100], "o", ms=9, color="#1f77b4", zorder=5)
-        ax.annotate(f"{L['repo']}: σ={s4:.3%}",
-                    xy=(4.0, max(s4, 1e-6) * 100), xytext=(4.0 * 1.6, 0.06),
-                    fontsize=8.5, color="#1f77b4", zorder=6,
+        ax.plot([4.0], [max(s4, 1e-6) * 100], "o", ms=12, color="#1f77b4", zorder=5)
+        ax.annotate(f"{L['repo']}：σ={s4:.3%}",
+                    xy=(4.0, max(s4, 1e-6) * 100), xytext=(2.05, 0.068),
+                    fontsize=8.5, color="#1f77b4", ha="left", zorder=6,
                     arrowprops=dict(arrowstyle="->", color="#1f77b4", lw=1.0))
 
     if ceiling == ceiling and ceiling > 0:
         ax.axvline(ceiling, color="#555555", ls="-.", lw=1.2, alpha=0.8, zorder=2)
         ax.annotate(f"{L['ceiling']}\n{ceiling:.0f} tok/s", xy=(ceiling, 40),
-                    xytext=(ceiling * 0.55, 45), fontsize=8.5, color="#333333",
+                    xytext=(ceiling * 0.8, 20), fontsize=8.5, color="#333333",
                     ha="right", zorder=6)
 
     ax.set_xscale("log")
@@ -696,7 +744,7 @@ def make_figure(doc: dict, info: dict, out: Path) -> None:
     ax.set_ylabel(L["yl"])
     ax.set_title(L["title"])
     ax.grid(True, which="both", alpha=0.22)
-    ax.legend(fontsize=8.5, loc="upper left", framealpha=0.9)
+    ax.legend(fontsize=8.5, loc="lower right", framealpha=0.92)
     fig.tight_layout()
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=180)
