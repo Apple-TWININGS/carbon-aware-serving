@@ -976,10 +976,20 @@ measure: **σ rises from 9.7% at λ=2.9 tok/s to 76.7% at λ=6301 tok/s** (Table
 the crossover the idle term is amortized away by traffic the fleet was serving anyway. Routing is
 the *spatial* way of achieving what load — or another tenant's load — achieves *temporally*.
 
-| λ (tok/s) | 2.9 | 12.2 | 72.3 | 265 | 1000 | 2042 | 3964 | 6301 |
+| λ_real (tok/s) | 2.9 | 12.2 | 72.3 | 265 | 1000 | 2042 | 3964 | 6301 |
 |---|---|---|---|---|---|---|---|---|
 | measured σ | 9.7% | 33.0% | 64.5% | 67.1% | 69.7% | 72.2% | 76.5% | **76.7%** |
 | `P_idle/λ` share | 90.3% | 67.0% | 35.5% | 32.9% | 30.3% | 27.8% | 23.5% | 23.3% |
+
+*Table 7.1 — the E1 sweep. Two axis conventions are in play and must not be confused: this table
+lists the **realised** rate λ_real, whereas fig. 3 plots the same eight points against the
+**target** rate λ_target (4 → 6651 tok/s), which is what the grid actually asks for. They differ
+only where the grid asked for more than the machine could deliver (λ_target 4 → λ_real 2.9,
+16 → 12.2, 6651 → 6301; the artifact flags those rows `saturated`). The σ values above are the
+same under either reading — only the axis label moves. And the σ in this table uses **each point's
+own Δe**: at low load the service only ever forms batch ≈ 1, so the leftmost column is **not**
+comparable to the B = 256-convention σ < 0.4% quoted in the abstract and §5.5 — the two answer
+different questions (the "shiftable column" note of §5.5 applies here unchanged).*
 
 So the falsifiable prediction is sharper than "routing helps": **routing to an already-awake fleet
 pays; waking a fleet to receive the work does not** — the latter merely trades a temporal gate for

@@ -267,3 +267,49 @@ def test_readme_documents_the_figure_misreadings(readme: str) -> None:
     for token in ("λ*_{B=1}", "λ≈34", "绿圈", "红方块"):
         assert token in readme, f"fig.3 的图注缺少「{token}」这一条说明"
 
+
+# ---------------------------------------------------------------------------
+# 论文的头条表必须与 E1 产物逐格一致
+# ---------------------------------------------------------------------------
+
+def test_paper_table_71_matches_the_e1_artifact() -> None:
+    """Table 7.1（σ(λ) 扫描，fig. 3 的数据）必须与 `load_regime_a800.json` 逐格一致。
+
+    守的是本仓库栽过最多次的那一类：**同一批数字被手抄到第二处，然后只改了一处**。
+    论文是投稿件，这张表是它的头条数据，所以对到 0.1 个百分点。
+
+    顺带守住表头写法：**必须是 `λ_real`**。论文里同时活着两套 λ 口径——
+    产物里的 λ_target（图 3 的 x 轴）与 λ_real（本表），两者在饱和点相差可达 1.7 倍
+    （4 → 2.86）。表头不写明是哪一套，读者就会拿图上的 4 去对表里的 2.9。
+    """
+    import json
+    import re
+
+    art = ROOT / "data/results/load_regime_a800.json"
+    if not art.is_file():
+        pytest.skip("load_regime_a800.json 不在本机")
+    doc = json.loads(art.read_text(encoding="utf-8-sig"))
+    rows = sorted((r for r in doc["rows"] if r.get("kind") == "load"),
+                  key=lambda r: r["lam_target"])
+    assert len(rows) == 8, f"E1 的负载点应为 8 个，产物里有 {len(rows)} 个"
+
+    paper = read(PAPER)
+    head = re.search(r"^\|\s*λ_real \(tok/s\)\s*\|(.+)\|\s*$", paper, re.M)
+    assert head, "Table 7.1 的表头必须写成 `λ_real (tok/s)`（两套 λ 口径不能混用）"
+    sig = re.search(r"^\|\s*measured σ\s*\|(.+)\|\s*$", paper, re.M)
+    assert sig, "Table 7.1 缺 `measured σ` 那一行"
+    lam_cells = [c.strip() for c in head.group(1).split("|")]
+    sig_cells = [c.strip().replace("**", "") for c in sig.group(1).split("|")]
+    assert len(lam_cells) == len(rows) == len(sig_cells), (
+        f"列数对不上：表 {len(lam_cells)} λ / {len(sig_cells)} σ，产物 {len(rows)} 行")
+
+    for r, lam_cell, sig_cell in zip(rows, lam_cells, sig_cells):
+        want_lam = (f"{r['tok_per_s']:.1f}" if r["tok_per_s"] < 100
+                    else f"{r['tok_per_s']:.0f}")
+        assert lam_cell == want_lam, (
+            f"λ_target={r['lam_target']:.0f} 的 λ_real：论文写 {lam_cell}，产物是 {want_lam}")
+        want_sig = f"{r['optimizable_share_realized'] * 100:.1f}%"
+        assert sig_cell == want_sig, (
+            f"λ_target={r['lam_target']:.0f} 的 σ：论文写 {sig_cell}，产物是 {want_sig}")
+
+
