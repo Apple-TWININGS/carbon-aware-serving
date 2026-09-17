@@ -1,4 +1,4 @@
-﻿# carbon-aware-serving (CASB)
+# carbon-aware-serving (CASB)
 
 > **怎么读这份 README**：**30 秒** = 本节的图 + 结论；**5 分钟** = §0 表格 + §1 + §3 + §4 + §10；
 > **完整** = 全部 + [`PAPER.md`](PAPER.md)。
@@ -19,7 +19,7 @@ $$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强�
 进程退出式门控（**33.7%**，GPU 口径）。
 
 **证据。** 每个数字都带产出脚本与口径，`eval/canonical.py` 是**唯一事实来源**，
-测试全绿（`pytest tests/ -q` → **660 passed**，0 skipped，可自行复核）；
+测试全绿（`pytest tests/ -q` → **665 passed**，0 skipped，可自行复核）；
 完整论文见 [`PAPER.md`](PAPER.md)（含一次自我撤回）。
 
 ![σ(λ) 实测相图](figures/fig3_sigma_curve.png)
@@ -66,7 +66,7 @@ $$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强�
 
 **工程规模**：`remote/` 23 脚本 / 9,287 行（A800 真机 harness）· `eval/` 35 脚本 / 7,261 行
 （口径层与出图）· `scripts/` 30 脚本 / 3,114 行（采集与远端通道）· `tests/` 25 模块
-（660 条断言）· `casb/` 18 模块 / 1,441 行（核心库）· `data/results/` 67 份实测产物。
+（665 条断言）· `casb/` 18 模块 / 1,441 行（核心库）· `data/results/` 67 份实测产物。
 
 **作者与分工**：单人项目。`git shortlog -sn` 只有一行（本仓库全部提交来自同一作者），
 全部真机实验、测量协议、口径层与测试守卫由作者完成。
@@ -233,7 +233,8 @@ K 从 1 到 4，空闲功率只涨 **5.3%**，而**显存严格线性增长**（
 ## 7. 怎么跑
 
 ```bash
-pytest tests/ -q                   # 口径守卫、文档数字守卫、评审硬伤守卫、产物契约守卫
+pytest tests/ -q                   # 口径守卫、文档数字守卫、评审硬伤守卫、产物契约守卫、
+                                   # 图注守卫、文件编码完整性守卫
 python eval/canonical.py           # 单一事实来源：每个数各带产出脚本与口径
 python eval/lever_summary.py       # 杠杆裁决（只有 batch 是一阶）
 python eval/shiftability.py        # σ 与「实际节省 = 空间 × σ」
