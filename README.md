@@ -19,7 +19,7 @@ $$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强�
 进程退出式门控（**33.7%**，GPU 口径）。
 
 **证据。** 每个数字都带产出脚本与口径，`eval/canonical.py` 是**唯一事实来源**，
-测试全绿（`pytest tests/ -q` → **721 passed**，0 skipped，可自行复核）；
+测试全绿（`pytest tests/ -q` → **737 passed**，0 skipped，可自行复核）；
 完整论文见 [`PAPER.md`](PAPER.md)（含一次自我撤回）。
 
 ![σ(λ) 实测相图](figures/fig3_sigma_curve.png)
@@ -393,8 +393,10 @@ python remote/probe_gap_power.py --dry-run --mode thermal    # P4 冷/热臂（�
 | CGA 替代式 `out = V.mean()` 的前提 | 窗口内 V 余弦 **0.217** ⇒ 前提不成立 | 同上 |
 | SASA `window=16` 丢掉的质量 | **59.2%** | 同上 |
 | **DSA 稀疏的真实质量代价**（wikitext-103，Qwen2.5-7B，40 条 × 2048 token，每条都验证为真稀疏） | 保留 47% → PPL **×1.130**；38% → **×1.408**；31% → **×1.707**；22% → **×2.253**（full PPL 6.8200） | `remote/measure_dsa_ppl.py` |
-| 同一算子此前"质量无损"的结论 | **旧口径，已失效**：评测语料仅 14–256 token，`Nk <= window` 使掩码**退回全连接**；"PPL 13.4546 vs full 13.4550，差 0.0004"正是"算的就是 full"的指纹，不是无损的证据 | 同上（护栏 `really_sparse` + `kept_frac<1`） |
-| 同一算子此前"省电 −10.9%"的结论 | **旧口径，已失效**：那是绝对功率，不是每 token 能量。178.1 W ÷ 49.9 tok/s = **3.569 J/token** 对 158.7 W ÷ 43.5 tok/s = **3.648 J/token** ⇒ **每 token 反而多耗 2.2%**（本仓库负载段 canonical 值为 full 189.36 W / bridge 181.18 W，见 §6） | 同上 + 本文 §6 的 E/N 口径 |
+| **DSA 稀疏的能量代价**（wikitext-103，Qwen2.5-7B，40×2048 prefill，**只报 E/N**） | 保留 47% → **+23.3% J/token**（12480.0 → 10081.0 tok/s，功率仅 296.5 → 295.4 W）；保留 38% → **+26.0%** | `remote/measure_dsa_energy.py` |
+| 同一算子"质量无损"的结论 | **旧口径，已失效**：评测语料仅 14–256 token，`Nk <= window` 使掩码**退回全连接**；"PPL 13.4546 vs full 13.4550，差 0.0004"正是"算的就是 full"的指纹，不是无损的证据 | 同上（护栏 `really_sparse` + `kept_frac<1`） |
+| 同一算子此前"省电 −10.9%"的结论 | **旧口径，已失效**：那是绝对功率，不是每 token 能量。178.1 W ÷ 49.9 tok/s = **3.569 J/token** 对 158.7 W ÷ 43.5 tok/s = **3.648 J/token** ⇒ **每 token 反而多耗 2.2%**（本仓库负载段 canonical 值为 full 189.36 W / bridge 181.18 W，见 §6）。改按 E/N 实测后的结论见上一行 | 同上 + 本文 §6 的 E/N 口径 |
+| **双输定案** | 文本注意力窗口稀疏：留 47% ⇒ **+13.0% PPL 且 +23.3% J/token**；留 22% ⇒ **+125% PPL**。**质量与能量同时变差**，不存在可接受的甜点 | 上两行 + Amdahl 闸（16k 上限 −21.7%、4k 以下净亏） |
 
 **跨库独立印证（邻库 `long_output_inference`，同为 A800 实测，2026-09-18 对齐）**
 
