@@ -847,13 +847,38 @@ value is negative.** The three errors compound, and each is individually common.
 **Error 1 — full-window mean power dilutes by duty cycle.** The full-attention log ran at 91%
 load and the bridging log at 83%, so comparing full-window means compares *duty cycles*, not
 efficiency. The "10.9% power saving" is an artefact; on a load-phase basis the difference is
-4.3%. **Error 2 — accounting by power instead of energy per unit of work.** The bridging
-configuration is 12.8% slower (43.5 vs 49.9 tok/s), so equal work occupies 1.147× the time,
-which a power-only model does not charge for: 3.7947 J/token for full against **4.1651 J/token**
-for bridge — 9.8% *more* energy per token. The power "saving" is entirely a throughput penalty.
+4.3%. **Error 2 — accounting by power instead of energy per unit of work.** Bridging is slower,
+so equal work occupies more time, which a power-only model does not charge for: per-token energy
+comes out *higher* for bridge, not lower — the power "saving" is entirely a throughput penalty.
 **Error 3 — an estimated power value in a headline table.** The original table used a bridge
 power of 120 W = 0.68 × full, an estimate that was never measured; it was later replaced by a
 full-window mean that was itself not comparable.
+
+> **Two independent errors in opposite directions, in the same headline.** The corrected version
+> above still rested on a throughput figure (43.5 tok/s) that **had no measurement artifact**: the
+> only throughput file in the repository listed `FULL 49.9 (10 generations)` and `DSA 34.8
+> (3 generations)`, no 43.5, and the two entries were not even the same workload. That value is
+> now replaced by a measurement made for the purpose (`remote/measure_bridge_vs_full.py`:
+> same model, same prompt, same generation length, same session, three arms interleaved
+> round-robin, throughput and power sampled in the **same time window**, n = 5, two contexts):
+>
+> | ctx | arm | tok/s (95% CI) | load-phase W | **E/N (J/token)** | vs full |
+> |---|---|---|---|---|---|
+> | 256 | full | 47.41 [47.28, 48.02] | 178.07 | **3.7656** | — |
+> | 256 | bridge (triton) | 31.78 [31.45, 31.87] | 144.45 | 4.5709 | **+21.4%** [20.7, 21.6] |
+> | 2048 | full | 45.20 [44.59, 46.04] | 181.93 | **4.0161** | — |
+> | 2048 | bridge (triton) | 30.46 [29.42, 30.91] | 159.51 | 5.2752 | **+31.4%** [30.0, 33.1] |
+>
+> So the direction this section retracts **survives and strengthens**: the power saving is real
+> but smaller than the throughput loss (−12.3% to −18.9% in power, −32.6% in throughput), giving
+> **+21% to +31% energy per token** rather than the +9.8% quoted below. Two consequences: the
+> corrected values in §6.2 are **conservative** (a more expensive bridge makes every bridging
+> policy *more* negative, not less), and the magnitude attributed to "Error 2" above should be
+> read as measured, not estimated. For completeness, the throughput penalty is not a property of
+> sparsity as such: `block_sparse_attention`'s per-layer cost is **10.3×** plain attention
+> (a Python-level block loop plus a materialised dense mask), against a plain-attention share of
+> only **~6%** of a batch-1 decode step — see §4.5.2 and the cluster discussion in §7.2.
+
 
 ### 6.2 Corrected replay
 
