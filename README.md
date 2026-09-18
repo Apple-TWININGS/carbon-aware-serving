@@ -477,6 +477,24 @@ which is exactly the `Nq==1 → full causal` degeneration we measured in decode.
 **So this lever is not unsolved — it was moved into pre-training and solved there; and where it is not solved, production configurations
 turn it off exactly where our gate predicts.**
 
+**The same discipline runs across four operator libraries.** What is in this repository is not a
+one-off: the same form of measurement — every number carries an artifact, every boundary is stated,
+every self-overturned conclusion is kept — is applied to the author's four operator libraries, and
+**each library documents its own measured boundaries**, including where its design intent did not
+hold:
+
+| Library | What its own measurement documents record |
+|---|---|
+| **CASB** (this repo) | the retracted 3.08% headline; the σ(λ) phase diagram; both capacity levers; and the five pre-flight checks in §10 |
+| **GEV-SASA** | `MEASUREMENTS.md`, `MEASUREMENTS_CROSSARCH.md`, `MEASUREMENTS_TRANSITION.md`, `PROVENANCE.md`, `FORMULA_AUDIT.md` |
+| **HCG** | six engineering findings, including that its linear branch was numerically dead before 2026-09, that its FLOP reduction does not yet translate into wall-clock speedup, and that its routing probe currently measures noise |
+| **long_output_inference** | A800 calibration (decode 21.18 ms, prefill(2048) 186.0 ms, chunk coefficient 0.0997 ms/token) plus a CI drift guard that **fails the build** if the documented numbers stop matching what the code produces |
+
+**What that is evidence of:** the method **transfers across codebases** — it is not an artefact of
+one repository. The shared property is not "no defects"; it is that **every measurement carries its
+artifact, every boundary is written down, and every conclusion the author had to overturn is still
+on the record.**
+
 ---
 
 ## 11. Sparsification in three fields: a comparison table

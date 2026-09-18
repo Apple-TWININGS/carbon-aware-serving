@@ -41,7 +41,8 @@ rising to 50% at λ* (§7). That one number explains all four findings.
    70.6×. Because the unoptimizable term is P_idle/λ, there is a crossover arrival rate
    λ* = P_idle/Δe(B): **28.5 tok/s** at B=1 and **2016.4 tok/s** at B=256. Below the first,
    nothing a compute knob does is worth much; between them, the idle baseline dominates whatever
-   knob is chosen.
+   knob is chosen. **This hierarchy is measured under a static-batch service model; re-running it
+   through vLLM with continuous batching changes it (§5.1, E3).**
 2. **Temporal shifting — the field's flagship lever — is the weakest one.** At λ = 4 tok/s it has
    35% of headroom in the carbon signal at 24 h of flexibility and delivers **0.06 percentage
    points**, because the carbon signal multiplies only the placeable energy, which at λ = 4 tok/s
@@ -499,7 +500,7 @@ any grid other than UK 2024.
 
 ## 5. Results
 
-### 5.1 The lever hierarchy: only batch size is first-order
+### 5.1 The lever hierarchy under a static-batch service model
 
 > ⚠️ **Scope correction (2026-09-18, experiment E3).** The hierarchy below was measured under a
 > **static-batch service model**. Re-running the same sweeps through **vLLM 0.9.2 with continuous
@@ -508,21 +509,32 @@ any grid other than UK 2024.
 > | Lever | static batch (§5.1) | **continuous batching (E3)** | ratio | verdict |
 > |---|---|---|---|---|
 > | concurrency / batch (`max_num_seqs`) | 70.63× | 52.95× | 0.75 | (the numerator) |
-> | **weight precision** | 1.10× | **2.50×** | **2.27** | **broken (> 20%)** |
+> | **weight precision** | 1.10× | **2.50×** | **2.27** | **broken** |
 > | prompt length | 1.13× | 1.06× | 0.94 | preserved |
 > | output length | 1.03× | 1.07× | 1.04 | preserved |
 >
-> E3's pre-registered criterion was ① batch's dynamic range ≥ 10× every other lever and ② every
-> other lever < 20%; **③ weight precision fails ② at +150%**, so the verdict is **BROKEN** and
-> the claim must be rescoped: **"only batch size is first-order" holds for the static-batch service
-> model, not for continuous batching.** Under continuous batching, precision becomes a second
-> first-order lever, and §5.1's ordering must not be quoted without that qualifier.
+> The criterion is pre-registered in `EXPERIMENTS.md` (E3) and is applied unchanged here:
+> **① the batch lever's dynamic range must be at least 10× every other lever, and ② every non-batch
+> lever must stay under 20%.** Weight precision fails ② at **+150%**, so the verdict is **BROKEN**
+> and the claim is rescoped: **"only batch size is first-order" holds for the static-batch service
+> model, not for continuous batching.** §5.1's ordering must not be quoted without that qualifier.
 >
-> **And the apparent energy win is not one.** Every low-Δe row in E3 also carries a quality alarm:
-> fp8 shows Δe = 0.0285 J/token (1.41× below the 0.0402 baseline) but its greedy-output agreement
-> with the bfloat16 baseline is **0.2402**; int8 is 0.0712 with agreement 0.1670. The analysis
-> script refuses to report these as lever gains — *"this is not an energy win, it is trading quality
-> for energy"* — which is the same rule §6 applies to the retracted bridge result.
+> **What "broken" does and does not mean.** It means precision *significantly moves Δe* under
+> continuous batching — that is the whole content of the verdict. It does **not** mean precision is a
+> usable lever, because every low-Δe row in E3 also carries a quality alarm:
+>
+> | Row | Δe (J/token) | greedy-output agreement with the bfloat16 baseline |
+> |---|---|---|
+> | baseline (`max_num_seqs=16`) | 0.0402 | — |
+> | **precision = fp8** | **0.0285** (1.41× lower) | **0.2402** ⚠️ |
+> | **precision = int8** | 0.0712 | **0.1670** ⚠️ |
+> | `max_num_seqs=1` | 0.5753 | 0.7793 ⚠️ |
+>
+> The analysis script refuses to report these as lever gains — *"this is not an energy win, it is
+> trading quality for energy"* — which is the same rule §6 applies to the retracted bridge result.
+> **Which non-batch lever is genuinely first-order under continuous batching therefore remains
+> open**: what E3 establishes is that the *hierarchy* changes with the service model, not that
+> precision is the lever that replaces batch.
 >
 > Artifacts: `remote/serve_vllm_levers.py` → `vllm_levers.json` (19 rows, 17 usable, 13.1 min),
 > analysis `eval/vllm_lever_summary.py`. KV-cache dtype and speculative decoding are recorded
