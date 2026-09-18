@@ -1,527 +1,565 @@
+**English** · [中文](README.zh-CN.md)
+
 # carbon-aware-serving (CASB)
 
-> **怎么读这份 README**：**30 秒** = 本节的图 + 结论；**5 分钟** = §0 表格 + §1 + §3 + §4 + §10；
-> **完整** = 全部 + [`PAPER.md`](PAPER.md)。
+> **How to read this README**: **30 seconds** = the figure and the conclusions in this section; **5 minutes** = the §0 table + §1 + §3 + §4 + §10;
+> **full** = everything + [`PAPER.md`](PAPER.md).
 
-## 30 秒版
+## 30-second version
 
-**我做了什么。** 在单张 NVIDIA A800 上，把「碳感知 LLM 服务」的每一个旋钮实测一遍——
-真实 UK 2024 碳强度轨迹（17,537 个半小时点）、`nvidia-smi` 100 ms 功率采样、
-6 组真机实验 + 5 个方法学探针、67 份实测产物、测试守卫守着每一个数字。
+**What I did.** On a single NVIDIA A800, I measured every knob of "carbon-aware LLM serving" —
+a real UK 2024 carbon-intensity trace (17,537 half-hour points), `nvidia-smi` power sampling at 100 ms,
+6 real-machine experiments + 5 methodological probes, 67 measured artifacts, test guards watching every number.
 
-**结论。** 领域共识是「把活挪到电网干净的时候跑」。实测把它拆成一条乘法：
+**Conclusion.** The field's consensus is "move the work to when the grid is clean." Measurement splits it into a product:
 
-$$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强度空间}}\times\underbrace{\sigma}_{\text{可搬移能量份额}}$$
+$$\text{actual saving} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{choice: carbon-intensity headroom}}\times\underbrace{\sigma}_{\text{shiftable energy share}}$$
 
-碳强度空间确实有 **35%**，但在真实部署点（λ=4 tok/s、"凑批后常开"）**σ 只有 0.198%**——
-35% 的空间只兑现 **0.06 个百分点**。**瓶颈不在策略，在可搬移份额。**
-真正能抬高 σ 的是**容量决策**，而两条路都已实测：共驻（每租户 **73.5%**）与
-进程退出式门控（**33.7%**，GPU 口径）。
+The carbon-intensity headroom is real at **35%**, but at the real deployment point (λ=4 tok/s, "batch and then stay on") **σ is only 0.198%** —
+that 35% of headroom cashes in only **0.06 percentage points**. **The bottleneck is not the policy, it is the shiftable share.**
+What actually raises σ is a **capacity decision**, and both routes have been measured: co-residency (**73.5%** per tenant) and
+process-exit gating (**33.7%**, GPU scope).
 
-**证据。** 每个数字都带产出脚本与口径，`eval/canonical.py` 是**唯一事实来源**，
-测试全绿（`pytest tests/ -q` → **742 passed**，0 skipped，可自行复核）；
-完整论文见 [`PAPER.md`](PAPER.md)（含一次自我撤回）。
+**Evidence.** Every number carries the script that produced it and its convention; `eval/canonical.py` is the **single source of truth**;
+the tests are all green (`pytest tests/ -q` → **743 passed**, 0 skipped, re-check it yourself);
+the full paper is in [`PAPER.md`](PAPER.md) (including one self-retraction).
 
-![σ(λ) 实测相图](figures/fig3_sigma_curve.png)
+![σ(λ) measured phase diagram](figures/fig3_sigma_curve.png)
 
-*fig3：σ(λ) 相图（E1 实测）——λ 从 4 扫到吞吐上限 6651 tok/s，8 个散点、每个都是一次真机测量，
-不是拟合。这张图有三个容易误读的地方，先说清楚：*
+*fig3: the σ(λ) phase diagram (measured in E1) — λ swept from 4 to the throughput ceiling of 6651 tok/s, 8 scattered points, each one a real-machine measurement,
+not a fit. This figure has three easy misreadings, so let me state them up front:*
 
-1. **两条 λ\* 都画了，它们不是同一个东西。** `λ*_{B=1}=28.5 tok/s` 是 batch≈1 档的分界，
-   `λ*=2016 tok/s` 是 B=256 档的分界 —— **λ\* 依赖 batch，引用时必须写明哪一档**（两档差 71×）。
-   实测散点用的是每点自己的 Δe，它在 **λ≈34** 处跨过 50%（按图上 x 轴的 λ_target 口径；
-   `PAPER.md` 的 Table 7.1 改用 λ_real，同一批点写作 2.9 → 6301）：与 `λ*_{B=1}` 相差 1.2 倍，
-   所以图上不把 28.5 那个位置说成"散点在这里跨过 50%"。
-2. **绿圈与蓝线在低负载处不重合，是口径差异，不是模型错了。** 绿圈用每个点自己的 Δe
-   （低负载下服务自然只凑到 batch≈1，Δe 被撑大两个数量级），蓝线固定用 canonical 的
-   Δe(B=256)。**两者回答的是不同问题，不可横向比较。**
-3. **红方块只有一个点，因为它不是一条策略曲线**，而是由「碳盲 vs 碳感知」两条策略的闭环对照
-   反解出来的一个 σ；两条策略在这一项上不可区分，所以画不出两个点。
+1. **Both λ\* are drawn, and they are not the same thing.** `λ*_{B=1}=28.5 tok/s` is the boundary of the batch≈1 regime,
+   `λ*=2016 tok/s` is the boundary of the B=256 regime — **λ\* depends on batch, so any citation must say which regime** (the two differ by 71×).
+   The measured points use each point's own Δe, which crosses 50% at **λ≈34** (on the figure's x-axis, i.e. the λ_target convention;
+   `PAPER.md` Table 7.1 switches to λ_real, writing the same batch of points as 2.9 → 6301): that is 1.2× away from `λ*_{B=1}`,
+   so the figure does not say that the scattered points cross 50% at the 28.5 position.
+2. **The green circles and the blue line do not coincide at low load — that is a convention difference, not a model error.** The green circles use each point's own Δe
+   (at low load the server naturally only batches to batch≈1, which inflates Δe by two orders of magnitude), while the blue line fixes Δe at the canonical
+   Δe(B=256). **The two answer different questions and cannot be compared against each other.**
+3. **There is only one red square, because it is not a policy curve** — it is a single σ back-solved from the closed-loop
+   contrast between the two strategies "carbon-blind vs carbon-aware"; the two strategies are indistinguishable on this term, so two points cannot be drawn.
 
-
----
-
-## 0. 我做了什么
-
-| # | 做了什么事 | 关键结论 | 代码 / 产物 |
-|---|---|---|---|
-| 1 | **统一杠杆口径到 Δe**（增量能量 `(P_act−P_idle)/throughput`），把 4 个旋钮放到同一张表上裁决 | 只有 batch 是一阶杠杆（70.6×），其余 ≤1.13×。**意义**：换 dtype、调 prompt 这类常见优化在 σ 维度上无效；而唯一的杠杆 batch 是**吞吐**杠杆，不是时间选择杠杆 | `remote/lever_audit_batch.py`、`eval/lever_summary.py` |
-| 2 | **把「碳节省」拆成 空间 × σ**，并实测 σ——把一句领域主张变成一个硬件参数 | λ=4 时 σ = **0.198%**；λ* 以上才回到 50%+ | `eval/shiftability.py`、`eval/sigma.py` |
-| 3 | **实测 σ(λ) 相图**：λ 从 4 扫到吞吐上限 6651 tok/s，8 个负载点 | σ 从 9.7% 升到 **76.7%**（两个数量级，全是实测点） | `remote/sweep_load_regime.py` → `figures/fig3_sigma_curve.png` |
-| 4 | **跑一个 24 模拟小时的闭环服务**：真进程、真功率计、时间压缩 240× | 占空比翻 3 倍，每 token 能量只动 **0.2%** | `remote/serve_closed_loop.py`、`eval/long_horizon_check.py` |
-| 5 | **测出两条真正抬 σ 的容量杠杆** | 共驻 K=4 每租户 **73.5%**；进程退出式门控 **33.7%**（**都是容量决策，不是控制决策**） | `eval/consolidation.py`、`remote/measure_context_residual.py` |
-| 6 | **建口径层与回归守卫**：数字只有一处来源，漂移一推就红 | 25 个测试模块**全部通过**，CI 不允许任何测试静默跳过（缺凭据必须失败，不是 skip） | `eval/canonical.py`、`tests/`、`.github/workflows/verify.yml` |
-| 7 | **撤回并修正自己早先的头条**（CASB +3.08% → **−0.63%**），把校正过程留成方法 | 三重口径错误 → 一套可复用的验收清单 | `PAPER.md` §6、[`LEVER_AUDIT.md`](LEVER_AUDIT.md) |
-
-**实测/探针总览**（全部真机跑过，产物在 `data/results/`，共 67 份）：
-
-| 实验 | 测了什么 | 结论 | **对主结论的意义** |
-|---|---|---|---|
-| **E1** σ(λ) 相图 | λ = 4 → 6651 tok/s，8 个负载点（Poisson 到达） | σ **9.7% → 76.7%**；两项式模型在 λ≳64 时准到 ≤0.7% | 证明 σ 随负载上升：**λ\* 以上碳信号重新变成一阶**；λ=4 的结论是低负载区间的性质，不是普遍结论 |
-| **E4** 可重复性 | n=5、2 个会话 | batch 跨度 75.1× [72.8, 77.4]；门控 32.9% [30.7, 35.1]，区间含 33.7% | 证明三个头条数**不是单次运行的运气**——把"精度声明"换成区间 |
-| 截止期扫描 | deadline 0.5 h → 6 h | 唤醒时刻碳强度改好 **24.0%**，总碳只变 **0.16%** | **主结论的活环证据**：选择是真的、但它兑现不了 |
-| 共驻 | K = 1 / 2 / 4 模型同卡 | 每租户空闲 **73.5%**，吞吐不变、显存严格线性 | 证明**抬 σ 靠容量**：而且它不需要任何碳信号 |
-| 冷启动分解 | 11.55 s 逐段计时 | **只有 2.2% 与 GPU 直接相关** | 解释门控为什么便宜——唤醒成本基本不在 GPU 上 |
-| 闭环服务 | 24 模拟小时 / 345,600 token | 与模型吻合 **0.03%** | 说明模型**不是纸面推导**，能把真跑的账算对 |
-| **P1–P5** 方法学探针 | 地板回稳 50 s、采样率 10–500 ms 差 0.66%、卡温偏差 +0.65%/+9.56%、地板回得去 | 全部写进测量协议 | 证明**测量本身可靠**，并给出低 λ 处的物理分辨率下限 |
-
-**工程规模**：`remote/` 24 脚本 / 9,526 行（A800 真机 harness）· `eval/` 35 脚本 / 7,262 行
-（口径层与出图）· `scripts/` 30 脚本 / 3,114 行（采集与远端通道）· `tests/` 26 模块
-（断言数见上，由守卫对账）· `casb/` 18 模块 / 1,441 行（核心库）· `data/results/` 67 份实测产物。
-
-**作者与分工**：单人项目。`git shortlog -sn` 只有一行（本仓库全部提交来自同一作者），
-全部真机实验、测量协议、口径层与测试守卫由作者完成。
-原始测量日志、环境指纹与全部产物都在库内（`casb-real/`、`data/`）。
 
 ---
 
-## 1. 主结果：选择 × 可搬移份额
+## 0. What I did
 
-**结论：λ=4 tok/s 时，99.8% 的能耗与「什么时候跑」无关。**
+| # | What I did | Key conclusion | Code / artifact |
+|---|---|---|---|
+| 1 | **Unify the lever convention on Δe** (incremental energy `(P_act−P_idle)/throughput`), so the 4 knobs are adjudicated on one table | Only batch is a first-order lever (70.6×); the rest are ≤1.13×. **Significance**: common optimizations such as changing dtype or tuning the prompt are void in the σ dimension; and the only lever, batch, is a **throughput** lever, not a time-selection lever | `remote/lever_audit_batch.py`, `eval/lever_summary.py` |
+| 2 | **Split "carbon saving" into headroom × σ**, and measure σ — turning a field claim into a hardware parameter | At λ=4, σ = **0.198%**; only above λ* does it return to 50%+ | `eval/shiftability.py`, `eval/sigma.py` |
+| 3 | **Measure the σ(λ) phase diagram**: λ from 4 up to the throughput ceiling of 6651 tok/s, 8 load points | σ rises from 9.7% to **76.7%** (two orders of magnitude, all of them measured points) | `remote/sweep_load_regime.py` → `figures/fig3_sigma_curve.png` |
+| 4 | **Run a closed-loop service for 24 simulated hours**: real processes, real power meter, 240× time compression | The duty cycle triples, per-token energy moves only **0.2%** | `remote/serve_closed_loop.py`, `eval/long_horizon_check.py` |
+| 5 | **Measure the two capacity levers that actually raise σ** | Co-residency K=4 gives **73.5%** per tenant; process-exit gating gives **33.7%** (**both are capacity decisions, not control decisions**) | `eval/consolidation.py`, `remote/measure_context_residual.py` |
+| 6 | **Build the convention layer and the regression guards**: every number has exactly one source, and any drift turns red | 25 test modules **all pass**; CI does not allow any test to skip silently (missing credentials must fail, not skip) | `eval/canonical.py`, `tests/`, `.github/workflows/verify.yml` |
+| 7 | **Retract and correct my own earlier headline** (CASB +3.08% → **−0.63%**), keeping the correction process as method | Three convention errors → one reusable acceptance checklist | `PAPER.md` §6, [`LEVER_AUDIT.md`](LEVER_AUDIT.md) |
 
-系统碳由**空闲基线**主导，而它不由任何旋钮决定：
+**Measured/probe overview** (all run on real hardware, artifacts in `data/results/`, 67 in total):
+
+| Experiment | What was measured | Conclusion | **Meaning for the main conclusion** |
+|---|---|---|---|
+| **E1** σ(λ) phase diagram | λ = 4 → 6651 tok/s, 8 load points (Poisson arrivals) | σ **9.7% → 76.7%**; the two-term model is accurate to ≤0.7% for λ≳64 | Shows σ rises with load: **above λ\* the carbon signal becomes first-order again**; the λ=4 conclusion is a property of the low-load regime, not a general one |
+| **E4** repeatability | n=5, 2 sessions | batch spread 75.1× [72.8, 77.4]; gating 32.9% [30.7, 35.1], the interval contains 33.7% | Shows the three headline numbers **are not the luck of a single run** — it replaces "precision claims" with intervals |
+| Deadline sweep | deadline 0.5 h → 6 h | wake-up carbon intensity improves by **24.0%**, total carbon moves only **0.16%** | **Live-loop evidence for the main conclusion**: the choice is real, but it cannot be cashed in |
+| Co-residency | K = 1 / 2 / 4 models on the same card | **73.5%** idle per tenant, throughput unchanged, GPU memory strictly linear | Shows that **raising σ is a capacity matter** — and it needs no carbon signal at all |
+| Cold-start breakdown | 11.55 s timed segment by segment | **only 2.2% is directly GPU-related** | Explains why gating is cheap — the wake-up cost is basically not on the GPU |
+| Closed-loop service | 24 simulated hours / 345,600 tokens | matches the model to **0.03%** | Shows the model **is not a paper derivation** — it accounts correctly for a real run |
+| **P1–P5** methodological probes | floor recovery 50 s, sampling rate 10–500 ms differs by 0.66%, card-temperature bias +0.65%/+9.56%, the floor does come back | all written into the measurement protocol | Shows **the measurement itself is reliable**, and gives the physical resolution floor at low λ |
+
+**Engineering scale**: `remote/` 24 scripts / 9,526 lines (the A800 real-machine harness) · `eval/` 35 scripts / 7,262 lines
+(the convention layer and plotting) · `scripts/` 30 scripts / 3,114 lines (collection and the remote channel) · `tests/` 26 modules
+(assertion counts above, reconciled by guards) · `casb/` 18 modules / 1,441 lines (core library) · `data/results/` 67 measured artifacts.
+
+**Author and division of labour**: a single-person project. `git shortlog -sn` has exactly one line (every commit in this repository comes from the same author);
+all real-machine experiments, the measurement protocol, the convention layer and the test guards were done by the author.
+The raw measurement logs, the environment fingerprint and every artifact are in the repository (`casb-real/`, `data/`).
+
+---
+
+## 1. Main result: choice × shiftable share
+
+**Conclusion: at λ=4 tok/s, 99.8% of the energy consumption has nothing to do with "when it runs."**
+
+System carbon is dominated by the **idle baseline**, and that is not set by any knob:
 
 $$E/N = P_{idle}/\lambda + \Delta e(B)$$
 
-第一项只由到达率 λ 决定。临界到达率 `λ* = P_idle/Δe(B)`：
+The first term is decided only by the arrival rate λ. The critical arrival rate is `λ* = P_idle/Δe(B)`:
 
 | B | λ* (tok/s) |
 |---|---|
 | 1 | **28.5** |
 | 256 | **2016.4** |
 
-λ=4 tok/s、B=256 时 Δe = 0.0342 J/token，而空闲项 P_idle/λ = **17.245 J/token**——
-**Δe 只占总能耗 0.198%**。剩下 99.8% 无论何时跑都按环境碳强度支付。
+At λ=4 tok/s and B=256, Δe = 0.0342 J/token, while the idle term P_idle/λ = **17.245 J/token** —
+**Δe is only 0.198% of total energy consumption**. The remaining 99.8% is paid at the ambient carbon intensity whenever it runs.
 
-所以「什么时候跑」这个决策，只能搬动那 0.198%。**这就是全部结论的算术来源**（推导见 `PAPER.md` §3）。
+So the decision "when to run" can move only that 0.198%. **This is the arithmetic origin of the whole conclusion** (derivation in `PAPER.md` §3).
 
-> **这不是说碳感知调度不该做**，而是说：在 λ=4 这个**真实运行点**上，它的收益上限被 σ 锁死
-> ——哪怕预测、调度、跨区路由都做到完美，也只能拿到 0.198% 里的一部分。
-> 要让这件事重新有意义，唯一的办法是**先把 σ 抬起来**，而这正是 §5 的相图和 §4 的两条杠杆在回答的问题。
+> **This is not to say that carbon-aware scheduling should not be done**, but that at λ=4, a **real operating point**, its payoff ceiling is locked by σ
+> — even with perfect forecasting, scheduling and cross-region routing, you can only collect part of that 0.198%.
+> For this to become meaningful again, the only way is to **first raise σ**, and that is exactly the question that §5's phase diagram and §4's two levers answer.
 
-## 2. 只有 batch 是一阶杠杆
+## 2. Only batch is a first-order lever
 
-**结论：batch 之外没有一阶杠杆；而 batch 是吞吐杠杆，不是功率杠杆。**
+**Conclusion: outside batch there is no first-order lever; and batch is a throughput lever, not a power lever.**
 
-把所有旋钮放在同一口径（`Δe = (P_act − P_idle)/throughput`，基线取**服务态**空闲 68.98 W）上比较：
+Putting every knob on the same convention (`Δe = (P_act − P_idle)/throughput`, baseline = **serving-state** idle 68.98 W):
 
-| 旋钮 | 动态范围 |
+| Knob | Dynamic range |
 |---|---|
 | **batch 1 → 256** | **70.6×** |
-| prompt 长度 28 → 1259 字符 | 1.13× |
-| dtype（bf16 vs fp16） | 1.10×（**fp16 更差**） |
-| 生成长度 32 → 512 token | 1.03× |
+| prompt length 28 → 1259 characters | 1.13× |
+| dtype (bf16 vs fp16) | 1.10× (**fp16 is worse**) |
+| generation length 32 → 512 tokens | 1.03× |
 
-功率 +56.3%，Δe 却降 70.6×——所以「省电」这两个字在这里是误导性的。
-精度尤其值得强调：**bf16 在每个 batch 上都优于 fp16**，不存在「换 fp16 省电」。
-在第二张物理 A800 上重跑同一套扫描，跨度（70.6× vs 69.3×）、排序与方向全部复现。
+Power +56.3%, yet Δe falls 70.6× — so the phrase "saves power" is misleading here.
+Precision in particular deserves emphasis: **bf16 beats fp16 at every batch size**; there is no "switch to fp16 to save power."
+Re-running the same sweep on a second physical A800 reproduces the spread (70.6× vs 69.3×), the ranking and the direction.
 
-> ⚠️ 这张表只对**静态批**服务模型成立；本仓库**完全没测** fp8/int8 与 KV 量化（E3 的题目）。
+> ⚠️ This table holds only for a **static-batch** service model; this repository has **not measured** fp8/int8 or KV quantization at all (that is E3's topic).
 
-## 3. 时间选择是真的，但它兑现不了（活环实测）
+## 3. Time-shifting is real, but it cannot be cashed in (live-loop measurement)
 
-**结论：占空比翻近 3 倍，每 token 能量只动 0.2%。**
+**Conclusion: the duty cycle nearly triples, yet per-token energy moves only 0.2%.**
 
-24 模拟小时、240× 压缩、真跑进程的闭环服务，只改动 deadline 强迫占空比变化
-（`J/token\*` 带星号的列 = **折算到同一 token 目标**后的可比口径，脚注见表后）：
+A closed-loop service for 24 simulated hours, 240× compression, with really running processes; only the deadline is changed, forcing the duty cycle to vary
+(the `J/token\*` starred column = a comparable convention **after rescaling to the same token target**; footnote below the table):
 
-| 配置 | 完成度 | 窗口 | 占空比 | ON 时长 | J/token | **J/token\*** |
+| Configuration | Completion | Windows | Duty cycle | ON duration | J/token | **J/token\*** |
 |---|---|---|---|---|---|---|
-| 全 patient (D=6h) | 100.0% | 8 | 27.5% | 127.6 s | 11.455 | 11.455 |
-| 全 urgent (D=0.5h) | 98.8% | 31 | 78.0% | 370.8 s | 11.610 | **11.473** |
+| all patient (D=6h) | 100.0% | 8 | 27.5% | 127.6 s | 11.455 | 11.455 |
+| all urgent (D=0.5h) | 98.8% | 31 | 78.0% | 370.8 s | 11.610 | **11.473** |
 | 30% urgent | 98.8% | 32 | 79.1% | 413.0 s | 11.623 | **11.481** |
 | 50% urgent | 98.9% | 32 | 80.0% | 408.8 s | 11.606 | **11.477** |
 
-机制是算术：待机项是 `P_floor × (H − ON)`，H = 86 400 s 时把 ON 挪动 285 s 只搬动
-13 kJ 待机，实测视界总能耗只差 **8.9 kJ = 0.22%**。
+The mechanism is arithmetic: the standby term is `P_floor × (H − ON)`; with H = 86 400 s, moving ON by 285 s shifts only
+13 kJ of standby, and the measured total energy over the horizon differs by just **8.9 kJ = 0.22%**.
 
-> ⚠️ **两条 caveat 先读，再看下面的表**：**D=0.5h 只完成 88.3%**，它的选择优势里有一部分
-> 是**没干的活**；而且碳感知选到的 101.0 基本就是**视界均值 102.4**——它修的是碳盲臂
-> 「选在均值之上」这个位置问题，**不是**宣称打赢环境均值。
+> ⚠️ **Read two caveats before the table below**: **D=0.5h only completes 88.3%**, so part of its selection advantage
+> is **work that was not done**; and the 101.0 that carbon-aware selection lands on is essentially the **horizon mean 102.4** — what it fixes is the carbon-blind arm's
+> positional problem of "choosing above the mean", **not** a claim to beat the ambient mean.
 
-换到第二个窗口（偏移 746 h / 6 h）扫 deadline，在修复后的碳口径上两端都测到了：
+Switching to a second window (offset 746 h / 6 h) and sweeping the deadline, both ends were measured on the corrected carbon convention:
 
-| 配置 | D | 窗口 | 完成率 | 总能量 (J) | J/目标tok\* | gCO₂/1Mtok\* | 唤醒碳 |
+| Configuration | D | Windows | Completion | Total energy (J) | J/target tok\* | gCO₂/1Mtok\* | Wake-up carbon |
 |---|---|---|---|---|---|---|---|
-| 碳盲 | 6h | 4 | 100.0% | 989 869 | 11.4568 | 326.50 | 125.3 |
-| 碳感知 | 0.5h | 8 | 88.3% | 991 215 | 11.4724 | 326.78 | **101.0** |
-| 碳感知 | 6h | 3 | 100.0% | 990 042 | 11.4588 | 326.32 | 124.5 |
+| Carbon-blind | 6h | 4 | 100.0% | 989 869 | 11.4568 | 326.50 | 125.3 |
+| Carbon-aware | 0.5h | 8 | 88.3% | 991 215 | 11.4724 | 326.78 | **101.0** |
+| Carbon-aware | 6h | 3 | 100.0% | 990 042 | 11.4588 | 326.32 | 124.5 |
 
-- 选择（唤醒时刻碳强度）**变好 24.0%**（101.0 vs 125.3），
-- 但折算到同一 token 目标后**总能耗只变 0.14%、总碳只变 0.16%**。
+- The choice (carbon intensity at wake-up time) **improves by 24.0%** (101.0 vs 125.3),
+- but after rescaling to the same token target **total energy moves only 0.14% and total carbon only 0.16%**.
 
-> `\*` 列的口径：**待机按整个视界计费，所以只有归一化后的列可比。**
-> 「J/token」= 总量 ÷ **实际服务**的 token，完成度不同的臂放在一起比是不公平的；
-> 「J/目标tok\*」= 总量 ÷ **共同的 86 400-token 目标**，这才是同一把尺子。
+> The `\*` columns' convention: **standby is charged over the entire horizon, so only the normalized columns are comparable.**
+> "J/token" = total ÷ tokens **actually served**, so putting arms with different completion side by side is unfair;
+> "J/target tok\*" = total ÷ the **common 86 400-token target**, which is the one same ruler.
 
-## 4. 能动的是容量：两条实测杠杆
+## 4. What moves is capacity: two measured levers
 
-**结论：能抬 σ 的都是容量决策，而且其中一条不需要任何碳信号。**
+**Conclusion: everything that raises σ is a capacity decision, and one of the two needs no carbon signal at all.**
 
-**(a) 共驻——空闲基线是每卡的，不是每模型的：**
+**(a) Co-residency — the idle baseline is per card, not per model:**
 
-| K | P_idle | 每租户空闲 | 每租户节省（J/token 口径） |
+| K | P_idle | Idle per tenant | Saving per tenant (J/token convention) |
 |---|---|---|---|
 | 1 | 66.79 W | 66.79 W | — |
 | 2 | 67.42 W | 33.71 W | 49.4% |
 | 4 | **70.36 W** | **17.59 W** | **73.5%** |
 
-K 从 1 到 4，空闲功率只涨 **5.3%**，而**显存严格线性增长**（14 953 → 58 813 MiB）。
-但**共驻不提高吞吐**（B=64 档三个 K 的聚合吞吐散布只有 1.8%）：收益**不在吞吐，在空闲摊销**。
-把它读成「共驻损失 50%」是把聚合吞吐除以 K 造出来的假象。
+From K=1 to K=4, idle power rises only **5.3%**, while **GPU memory grows strictly linearly** (14 953 → 58 813 MiB).
+But **co-residency does not raise throughput** (at B=64 the aggregate throughput across the three K values varies by only 1.8%): the gain is **not in throughput, it is in idle amortization**.
+Reading it as "co-residency loses 50%" is an artifact created by dividing aggregate throughput by K.
 
-**(b) 进程退出式门控——唯一的回地板方式：**
+**The cost side of that gain (measured, `remote/measure_coresidency_p99.py`).** An energy benefit with no
+stated latency cost would be the same "benefit only" claim this repository criticises elsewhere, so
+K=1 vs K=2 was measured with two independent worker processes on one card, same per-instance request
+rate, same prompt and generation length:
 
-| 阶段 | 中位功率 |
+| K | p50 | p95 | **p99** | Power | **J/token** |
+|---|---|---|---|---|---|
+| 1 | 1.284 s | 1.309 s | **1.667 s** | 186.3 W | **3.90390** |
+| 2 | 2.184 s | 2.197 s | **2.540 s** | 219.7 W | **3.84807** |
+| change | **+70.1%** | +67.8% | **+52.4%** | — | **−1.43%** |
+
+Aggregate throughput does rise (47.7 → 57.1 tok/s, **+19.7%**), but **each tenant's tail latency
+degrades 52% to save 1.4% of energy per token.** So co-residency pays for the *idle baseline* — which
+is per card, not per model — and therefore pays off when tenants are bursty and their active phases
+interleave. **When tenants are concurrently active, you pay 52% of p99 for 1.4%.** Tenant overlap is
+the parameter to ask about before consolidating.
+
+**(b) Process-exit gating — the only way back to the floor:**
+
+| Stage | Median power |
 |---|---|
-| 无 CUDA 上下文 | 45.09 W |
-| 仅建上下文 | 65.62 W |
-| 模型在显存 | 66.35 W |
+| No CUDA context | 45.09 W |
+| Context created only | 65.62 W |
+| Model in GPU memory | 66.35 W |
 | `.to('cpu') + empty_cache()` | 66.07 W |
-| **进程退出后** | **45.67 W** |
+| **After process exit** | **45.67 W** |
 
-**这 ~21 W 无法在进程内回收**——所以「优雅休眠常驻进程」这个设计被实测**证否**
-（它只是更快的常开，不是休眠）。σ 只能靠**不持有进程**来提高。
+**Those ~21 W cannot be reclaimed inside the process** — so the design "gracefully sleep a resident process" is **falsified** by measurement
+(it is only a faster always-on, not a sleep). σ can only be raised by **not holding a process**.
 
-门控把服务态空闲从 68.98 W 降到 45.67 W（去掉 **33.8%**）。三条独立路径给出同一个每 token 能量：
+Gating lowers serving-state idle from 68.98 W to 45.67 W (removing **33.8%**). Three independent paths give the same per-token energy:
 
-| 口径 | J/token |
+| Convention | J/token |
 |---|---|
-| 模型 `P_floor/λ + Δe(B=256)`，λ=4 | **11.4517** |
-| σ 分析（`eval/shiftability.py`） | 11.4552 |
-| **闭环实测**（24 h / 8 窗口 / 345 600 token） | **11.4548** |
+| Model `P_floor/λ + Δe(B=256)`, λ=4 | **11.4517** |
+| σ analysis (`eval/shiftability.py`) | 11.4552 |
+| **Closed-loop measurement** (24 h / 8 windows / 345 600 tokens) | **11.4548** |
 
-**一致到 0.03%**，而常开同负载是 17.2792 J/token——**门控值 33.7%**。
-冷启动 11.55 s 的分解里**只有 2.2% 与 GPU 直接相关**（权重加载 46.3%、
-`import transformers` 23.2%、`import torch` 13.7%、CUDA 上下文 0.26 s），这就是唤醒便宜的原因。
+**Consistent to 0.03%**, while always-on at the same load is 17.2792 J/token — **a gating value of 33.7%**.
+In the 11.55 s cold-start breakdown **only 2.2% is directly GPU-related** (weight loading 46.3%,
+`import transformers` 23.2%, `import torch` 13.7%, CUDA context 0.26 s); that is why wake-up is cheap.
 
-> ⚠️ **这 33.7% 是 GPU 口径，而且是节点级节省的上界。** 功率计读的是加速卡，
-> 而一个"默认 off"的服务必须留着主机跑排队进程。若主机仍以 40 W 待机，
-> 节点级节省只有 **21%**；80 W 时只有 **16%**（`PAPER.md` §3.5）。主机功耗本仓库**没有测**。
+> ⚠️ **This 33.7% is a GPU-scope number, and it is an upper bound on the node-level saving.** The power meter reads the accelerator card,
+> whereas a "default off" service must keep a host running to queue processes.
 >
-> 顺带一条负结果：把权重放 `/dev/shm` **更慢**（13.70 s vs 11.55 s）——NVMe 已经够快。
+> **Now measured (E2, 60 windows = 30 always-on + 30 gated, 10 Hz sampling, randomized order)**:
+>
+> | Convention | Always-on | Gated | Saving |
+> |---|---|---|---|
+> | GPU level | 62.00 W | 42.76 W | **31.0%** |
+> | Host (RAPL package ×2) | 280.46 W | 279.87 W | **−0.2%** |
+> | Node level (GPU + CPU package) | 341.88 W | 322.34 W | **5.7%** |
+>
+> **The host does not drop a single watt while gated** (Δ = +0.6 W, the criterion "did it come down" = **False**); the GPU is only
+> **18.1%** of node idle. The node-level 5.7% is an **upper bound** (`node_estimate_complete = false`; PSU losses, DRAM,
+> disk, NIC and fans are missing — adding them can only make it smaller). ⇒ By this repository's own Amdahl gate (<10% ⇒ don't do it),
+> **the node-level capacity side falls in the "don't do it" region**, pending a re-judgement once those five items are complete.
+> Artifact: `remote/measure_node_power.py` → `node_power_a800.json`, analysis `eval/node_power_report.py`.
+>
+> One negative result along the way: putting the weights on `/dev/shm` is **slower** (13.70 s vs 11.55 s) — NVMe is already fast enough.
 
-## 5. σ(λ) 相图：λ* 以上，碳信号重新变得重要
+## 5. The σ(λ) phase diagram: above λ*, the carbon signal matters again
 
-**结论：同一个「碳感知」命题，在 λ=4 是幻象、在 λ=2000 以上是真的。**
+**Conclusion: the same "carbon-aware" proposition is an illusion at λ=4 and true above λ=2000.**
 
-| λ (tok/s) | 空闲项 (J/tok) | **可优化份额 σ** |
+| λ (tok/s) | Idle term (J/tok) | **Optimizable share σ** |
 |---|---|---|
-| 4（本仓库全部活环实验） | 17.245 | **0.198%** |
-| 2016.4（= λ*，B=256） | 0.0342 | **50%** |
-| 6651（实测吞吐上限） | 0.0104 | **76.7%** |
+| 4 (every live-loop experiment in this repository) | 17.245 | **0.198%** |
+| 2016.4 (= λ*, B=256) | 0.0342 | **50%** |
+| 6651 (measured throughput ceiling) | 0.0104 | **76.7%** |
 
-**λ* 以上，碳感知服务重新变成一个调度问题**——batch、占空比、时间选择都回到一阶。
-而 λ* 恰恰可以用 §4(a) 那条杠杆达到：**把更多租户的流量放到一张卡上**。
+**Above λ*, carbon-aware serving becomes a scheduling problem again** — batch, duty cycle and time selection all return to first order.
+And λ* is exactly reachable with the lever from §4(a): **put more tenants' traffic onto one card**.
 
-> **这是全文唯一一处「一条杠杆同时解决两件事」**：共驻既摊薄空闲基线（抬 σ），
-> 又把 λ 推过 λ*（让碳信号重新变成一阶）。两半在这里接上，所以它是全文的结构性结论，
-> 而不只是又一条优化技巧。
+> **This is the only place in the whole document where "one lever solves two things at once"**: co-residency both dilutes the idle baseline (raising σ)
+> and pushes λ past λ* (making the carbon signal first-order again). The two halves meet here, which is why it is the structural conclusion of the document
+> and not just one more optimization trick.
 
-⚠️ 但本仓库**活环策略对照**仍只落在 λ=4 tok/s；λ≈2016 处的策略对照**如实判定为不可行**
-（1 h 视界只有 2 个碳轨迹点，阈值=均值，无判别力）。高 λ 只有相图点，**没有活环对照**。
+⚠️ But this repository's **live-loop policy comparison** still sits only at λ=4 tok/s; a policy comparison at λ≈2016 is **honestly judged infeasible**
+(a 1 h horizon has only 2 carbon-trace points, threshold = mean, no discriminative power). High λ has phase-diagram points only, **no live-loop comparison**.
 
-## 6. 唯一边界：那一步容器内测不到
+## 6. The one boundary: the step that cannot be measured inside a container
 
-**结论：本领域「碳感知调度有效」的主张，依赖一个容器内测不到的假设。**
+**Conclusion: the field's claim that "carbon-aware scheduling works" rests on an assumption that cannot be measured inside a container.**
 
-σ→1 需要 standby 归零，而 standby 归零需要**释放实例**——那是云控制面动作，**容器内无法测量**。
-容器内能到的最小 standby 就是卡自己的地板 45.67 W（σ = 0.39%）。
-所以论文把它写成条件项（σ=1 时 35% 空间才会兑现），**写成结果就会变成我们的下一个错误**。
+σ→1 requires standby to go to zero, and standby going to zero requires **releasing the instance** — that is a cloud control-plane action, **not measurable inside a container**.
+The smallest standby reachable inside a container is the card's own floor of 45.67 W (σ = 0.39%).
+So the paper writes it as a conditional (the 35% headroom only cashes in at σ=1); **writing it as a result would become our next error**.
 
 ---
 
-## 7. 怎么跑
+## 7. How to run
 
 ```bash
-pytest tests/ -q                   # 口径守卫、文档数字守卫、评审硬伤守卫、产物契约守卫、
-                                   # 图注守卫、文件编码完整性守卫
-python eval/canonical.py           # 单一事实来源：每个数各带产出脚本与口径
-python eval/lever_summary.py       # 杠杆裁决（只有 batch 是一阶）
-python eval/shiftability.py        # σ 与「实际节省 = 空间 × σ」
-python eval/sigma_curve.py         # E1 实测 σ(λ) 相图 → figures/fig3_sigma_curve.png
-python eval/long_horizon_check.py  # 活环实测：占空比变 3 倍，J/token 只动 0.2%
-python eval/deadline_report.py     # 截止期扫描（修复后口径）
-python eval/uncertainty.py         # E4 重复实验的置信区间
-python eval/consolidation.py       # 空闲基线是每卡的
-python eval/plot_levers.py         # 出图 figures/fig{1,2}_*.png
+pytest tests/ -q                   # convention guards, doc-number guards, review-blocker guards, artifact-contract guards,
+                                   # figure-caption guards, file-encoding-integrity guards
+python eval/canonical.py           # single source of truth: every number comes with its producing script and convention
+python eval/lever_summary.py       # lever adjudication (only batch is first-order)
+python eval/shiftability.py        # σ and "actual saving = headroom × σ"
+python eval/sigma_curve.py         # E1 measured σ(λ) phase diagram → figures/fig3_sigma_curve.png
+python eval/long_horizon_check.py  # live-loop measurement: duty cycle ×3, J/token moves only 0.2%
+python eval/deadline_report.py     # deadline sweep (corrected convention)
+python eval/uncertainty.py         # confidence intervals from the E4 repeat runs
+python eval/consolidation.py       # the idle baseline is per card
+python eval/plot_levers.py         # plotting → figures/fig{1,2}_*.png
 
-# 真机实验与探针：本机能跑 --dry-run（打印计划、判据与成本预估，不碰 GPU）
-python remote/sweep_load_regime.py --dry-run                 # E1 σ(λ) 相图（已跑）
-python remote/repeat_and_ci.py --dry-run                     # E4 重复与标定（已跑）
-python remote/probe_power_decay.py --dry-run                 # P1 回地板要多久（已跑：50 s）
-python remote/probe_sampling_rate.py --dry-run               # P2 采样率敏感性（已跑：0.66%）
-python remote/probe_gap_power.py --dry-run                   # P3 间隙轨迹（已跑）
-python remote/probe_gap_power.py --dry-run --mode thermal    # P4 冷/热臂（已跑）
+# real-machine experiments and probes: this machine can run --dry-run (prints the plan, criteria and cost estimate without touching the GPU)
+python remote/sweep_load_regime.py --dry-run                 # E1 σ(λ) phase diagram (run)
+python remote/repeat_and_ci.py --dry-run                     # E4 repeatability and calibration (run)
+python remote/probe_power_decay.py --dry-run                 # P1 how long the return to the floor takes (run: 50 s)
+python remote/probe_sampling_rate.py --dry-run               # P2 sampling-rate sensitivity (run: 0.66%)
+python remote/probe_gap_power.py --dry-run                   # P3 gap trace (run)
+python remote/probe_gap_power.py --dry-run --mode thermal    # P4 cold/hot arms (run)
 ```
 
-**目录**
+**Layout**
 
-- `casb/`          核心库：policy / bridging / 电网信号 / 能耗计量 / guardrail
-- `eval/`          离线分析与出图（每个数都从 `data/results/` 现读，不手抄）
-- `remote/`        A800 真机测量 harness（负载扫描 / 功率态 / 唤醒 / 共驻 / 闭环服务）
-- `scripts/`       数据采集 / 碳强度下载 / 远端执行与取回
-- `figures/`       论文图（fig1 杠杆裁决、fig2 灵活性–碳曲线、fig3 σ(λ) 相图）
-- `tests/`         回归测试与文档数字守卫（口径漂移一推就红）
+- `casb/`          core library: policy / bridging / grid signal / energy metering / guardrail
+- `eval/`          offline analysis and plotting (every number is read live from `data/results/`, never hand-copied)
+- `remote/`        the A800 real-machine measurement harness (load sweep / power states / wake-up / co-residency / closed-loop serving)
+- `scripts/`       data collection / carbon-intensity download / remote execution and retrieval
+- `figures/`       paper figures (fig1 lever adjudication, fig2 flexibility–carbon curve, fig3 σ(λ) phase diagram)
+- `tests/`         regression tests and doc-number guards (any convention drift turns red immediately)
 
-真机步骤见 [`RUN_ON_A800.md`](RUN_ON_A800.md)，数据来源清单见
-[`REPRODUCIBILITY.md`](REPRODUCIBILITY.md)，完整论文见 [`PAPER.md`](PAPER.md)。
+Real-machine steps are in [`RUN_ON_A800.md`](RUN_ON_A800.md), the data-source inventory in
+[`REPRODUCIBILITY.md`](REPRODUCIBILITY.md), the full paper in [`PAPER.md`](PAPER.md).
 
-## 8. 诚实边界
+## 8. Honest boundaries
 
-**结论：这份工作的可信度来自边界写得比结论还清楚。**
+**Conclusion: the credibility of this work comes from its boundaries being written more clearly than its conclusions.**
 
-- **真实**：碳强度（UK 2024 全量 17 537 点 / 30 min）、功耗（A800 `nvidia-smi` 100 ms 采样）、
-  PPL/MMLU、杠杆扫描、功率态与唤醒代价、共驻、闭环服务实测。
-- **只测了 GPU**：全部节省是 **GPU 口径**。**主机功耗没有进账**，所以门控的 33.7% 是
-  节点级节省的**上界**（主机若以 40 W 待机则为 21%）。
-- **单次运行**：每个配置基本只跑一次；同一逻辑态的 idle 在不同会话间相差 2–3 W
-  （约空闲基线的 3–4%）。因此**低于约 3% 能量差异的数字不可分辨**——
-  0.03% / 0.2% / 0.06 pp 一律按"模型与单次运行的自洽检查"读，不当作实测差异
-  （`PAPER.md` §4.5 有逐条对照表）。
-- **模型简化（已标注）**：服务模型是**静态批**（同 prompt 同长度），非 continuous
-  batching，因此延迟被**高估**；λ 为外生常量（单租户单实例）；占空比假设请求可缓冲。
-- **建模而非实测**：λ、凑批延迟、窗口最优 c\*、占空比成本模型、各配置的 σ。
-- **未测**：continuous batching；共驻下的尾延迟；K>4 的共驻；**实例级** standby 与冷启动；
-  **主机功耗**；UK 以外的电网。
+- **Real**: carbon intensity (the full UK 2024 set, 17 537 points / 30 min), power (A800 `nvidia-smi` sampled at 100 ms),
+  PPL/MMLU, the lever sweep, power states and wake-up cost, co-residency, closed-loop serving measurement.
+- **GPU only**: every saving is **GPU scope**. **Host power is not on the books**, so the 33.7% for gating is an
+  **upper bound** on the node-level saving (21% if the host idles at 40 W).
+- **Single run**: each configuration was basically run once; the idle of the same logical state differs by 2–3 W between sessions
+  (about 3–4% of the idle baseline). Therefore **energy differences below about 3% are not resolvable** —
+  0.03% / 0.2% / 0.06 pp are all to be read as "consistency check between the model and a single run", not as measured differences
+  (`PAPER.md` §4.5 has a point-by-point table).
+- **Model simplifications (flagged)**: the service model is **static batch** (same prompt, same length), not continuous
+  batching, so latency is **overestimated**; λ is an exogenous constant (single tenant, single instance); the duty cycle assumes requests can be buffered.
+- **Modelled, not measured**: λ, batch-accumulation latency, the window-optimal c\*, the duty-cycle cost model, and σ for each configuration.
+- **Not measured**: continuous batching; tail latency under co-residency; co-residency for K>4; **instance-level** standby and cold start;
+  **host power**; grids other than the UK.
 
-## 9. 边界之外：三个未跑的实验
+## 9. Beyond the boundary: three experiments not yet run
 
-**结论：我知道自己不知道什么，也知道怎么测。**
+**Conclusion: I know what I do not know, and I know how to measure it.**
 
-| 实验 | 代码 | 状态 / 阻塞原因（都是具体的） |
+| Experiment | Code | Status / blocking reason (all of them specific) |
 |---|---|---|
-| **E2** 节点级功耗 | `remote/measure_node_power.py` / `eval/node_power_report.py` | 🟢 **已跑（2026-09-18）**：RAPL 在 A800 容器里**可读**（rung 3，两 socket）⇒ 原先"容器内无插座/BMC"的阻塞解除。产物 `node_power.json` |
-| **E6** 共驻的代价面（p99） | `remote/measure_coresidency_p99.py` | 🟢 **已写，待跑**：容量侧只报了收益（73.5%）没报成本。测 K=1/2/4 个**独立子进程**共驻同卡时的 p50/p95/p99 与 GPU 级 J/token —— **两个方向都可能翻车，所以必须跑** |
-| **E3** vLLM 层级 | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | 🟡 阻塞中：实例正在装 `vllm==0.9.2`；磁盘 4.0 GB（pip 缓存 621 MB 可清）。**这是唯一可能推翻 §5.1 层级表的实验** |
-| **E5** DCIM 限功耗 | `remote/probe_power_limit.py` | 🔴 仍阻塞：`nvidia-smi -pl` 返 `Insufficient Permissions`（root 亦然）。**新事实：本机 cap 300 W、min 150 W** |
+| **E2** node-level power | `remote/measure_node_power.py` / `eval/node_power_report.py` | 🟢 **Run (2026-09-18)**: RAPL is **readable** inside the A800 container (rung 3, two sockets) ⇒ the earlier blocker "no socket/BMC inside the container" is lifted. Artifact `node_power.json` |
+| **E6** the cost side of co-residency (p99) | `remote/measure_coresidency_p99.py` | 🟢 **Written, not yet run**: the capacity side reported only the benefit (73.5%) and not the cost. Measures p50/p95/p99 and GPU-scope J/token when K=1/2/4 **independent subprocesses** co-reside on the same card — **both directions could go wrong, so it must be run** |
+| **E3** vLLM level | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | 🟡 Blocked: the instance is installing `vllm==0.9.2`; disk 4.0 GB (pip cache 621 MB can be cleared). **This is the only experiment that could overturn the §5.1 hierarchy table** |
+| **E5** DCIM power capping | `remote/probe_power_limit.py` | 🔴 Still blocked: `nvidia-smi -pl` returns `Insufficient Permissions` (also as root). **New fact: this machine caps at 300 W, min 150 W** |
 
-**E6 的两个可证伪预测（先写下来再测）**：
+**E6's two falsifiable predictions (written down before measuring)**:
 
-> **P1 延迟**：共驻的 p99 **必须**变差（争用 SM/显存带宽/L2）。若几乎不动 ⇒
-> 「一张卡塞多租户」在延迟上接近免费 ⇒ **加强**论文的容量侧结论。
-> **P2 能量**：共驻的 GPU 级 J/token **必须**变好（空闲基线被摊薄）。若**不**变好 ⇒
-> 「共驻省 73.5%」在**并发**（而非"关掉空闲实例"）的意义上不成立 ⇒ **削弱**门面杠杆，
-> 必须如实写进 §5.4 与 §8。
+> **P1 latency**: co-residency's p99 **must** get worse (contention for SM / memory bandwidth / L2). If it barely moves ⇒
+> "packing multiple tenants onto one card" is close to free in latency terms ⇒ **strengthens** the paper's capacity-side conclusion.
+> **P2 energy**: co-residency's GPU-scope J/token **must** improve (the idle baseline is amortized). If it does **not** improve ⇒
+> "co-residency saves 73.5%" does not hold in the **concurrency** sense (as opposed to "turning off idle instances") ⇒ **weakens** the front-page lever,
+> and must be written honestly into §5.4 and §8.
 >
-> **只测一面的实验不叫实验**，所以 E6 两个方向都测。
+> **An experiment that measures only one side is not an experiment**, so E6 measures both directions.
 
-协议、判据与"结果是反面时论文怎么写"见 [`EXPERIMENTS.md`](EXPERIMENTS.md)。
-集群侧四个方向（地理套利、机柜级门控、DCIM 限功耗、大尺度时间平移）的排序与
-**可证伪预测**见 [`DIRECTIONS.md`](DIRECTIONS.md)——一句话：**集群不推翻 σ，
-集群只是换了个方式抬高 σ**。
+Protocol, criteria and "how the paper is written if the result is negative" are in [`EXPERIMENTS.md`](EXPERIMENTS.md).
+The ranking of the four cluster-side directions (geographic arbitrage, rack-level gating, DCIM power capping, large-scale time shifting) and their
+**falsifiable predictions** are in [`DIRECTIONS.md`](DIRECTIONS.md) — in one sentence: **the cluster does not overturn σ,
+the cluster only raises σ in a different way**.
 
 ---
 
-## 10. 方法与自我审计
+## 10. Method and self-audit
 
-这一节是给复核者的，不是门面。
+This section is for reviewers, not for the front page.
 
-**这个仓库的由来（一次撤回）。** 它最初是 CASB——一个在 Full Attention 与近似 bridge
-之间按碳信号切换的调度器，声称省碳 **3.08%**。**那个数字已撤回**：bridge 功耗用了从未实测的
-估算值、"省电"实为占空比差异、且按功率计而非按每 token 能量计。修正后符号翻转
-（CASB **−0.63%**，Always-Bridge **−9.76%**，所有 bridge 策略都比 Always-Full 更差）。
-完整复盘见 `PAPER.md` §6 与 [`LEVER_AUDIT.md`](LEVER_AUDIT.md)。
+**Where this repository came from (one retraction).** It started as CASB — a scheduler that switches between Full Attention and an approximate bridge
+according to the carbon signal, claiming a carbon saving of **3.08%**. **That number is retracted**: the bridge power used an estimate that was never measured, the "power saving" was really a duty-cycle difference, and it was computed by power meter rather than per-token energy. After correction the sign flips
+(CASB **−0.63%**, Always-Bridge **−9.76%**; every bridge policy is worse than Always-Full).
+The full post-mortem is in `PAPER.md` §6 and [`LEVER_AUDIT.md`](LEVER_AUDIT.md).
 
-**低 λ 的账目精度：最大的那一项最难复现。** λ=4 时空闲项占 **90%**（未凑批）到 **99.8%**（B=256），
-所以那一项的误差就是整本账的误差。**真变量是卡有多热**——同一个 λ=4 点跑两次
-（两臂共用同一 worker 进程、只有温度不同，构成控制变量）：
-冷臂（38 °C）用会话开头 P_idle 结账偏 **+0.65%**，热臂（45 °C，紧接 180 s @ 297 W 重负载）
-偏 **+9.56%**。偏移拆开为**卡温 +4.83 W（66%）+ 重负载余衰变 +2.46 W（34%）**。
+**Accounting precision at low λ: the largest term is the hardest to reproduce.** At λ=4 the idle term accounts for **90%** (unbatched) to **99.8%** (B=256),
+so the error on that term is the error of the whole ledger. **The real variable is how hot the card is** — the same λ=4 point run twice
+(both arms sharing the same worker process and differing only in temperature, which makes it a controlled variable):
+the cold arm (38 °C) settled its account with the session-start P_idle and was off by **+0.65%**, the hot arm (45 °C, immediately after 180 s @ 297 W of heavy load)
+by **+9.56%**. The offset decomposes into **card temperature +4.83 W (66%) + heavy-load residual decay +2.46 W (34%)**.
 
-⇒ **`E/N = P_idle/λ + Δe` 代数上成立，但它的主项依赖卡的热历史，而热历史不是一个常数。**
-λ=4 处**几个百分点**的分辨率下限是物理的，不是仪器噪声。读数：`python eval/gap_power_report.py`。
-**这对主结论是加强而非削弱**：连分母都有几个百分点的不确定度，而「选择兑现不了」的
-余量是 100 倍以上——结论对分母的误差完全不敏感。
+⇒ **`E/N = P_idle/λ + Δe` holds algebraically, but its dominant term depends on the card's thermal history, and thermal history is not a constant.**
+The resolution floor of **a few percentage points** at λ=4 is physical, not instrument noise. Read-out: `python eval/gap_power_report.py`.
+**This strengthens rather than weakens the main conclusion**: even the denominator carries a few percent of uncertainty, while the
+margin by which "the choice cannot be cashed in" holds is more than 100× — the conclusion is completely insensitive to denominator error.
 
-**口径纪律。** 同一个逻辑态的 idle 在四个产物里各有会话自测值（66.79 / 67.83 / 68.98 / 69.11 W），
-所以任何百分比都必须写明它的 `P_idle` 出处。**σ 的引用规则写成一行就是**：
+**Convention discipline.** The idle of the same logical state has a session-specific measured value in four different artifacts (66.79 / 67.83 / 68.98 / 69.11 W),
+so any percentage must state where its `P_idle` comes from. **The rule for citing σ, in one line, is**:
 
-> **σ(B, P_idle, throughput)** —— 三个自变量任一变化，σ 可差几十倍；**禁止跨配置比较**。
-> 报 σ 必须连三元组一起报，`eval/sigma.py` 的接口**强制**这一点（`tests/test_sigma_triplet.py` 守卫）。
+> **σ(B, P_idle, throughput)** — change any one of the three arguments and σ can differ by tens of times; **cross-configuration comparison is forbidden**.
+> Reporting σ requires reporting the triplet with it, and the interface of `eval/sigma.py` **enforces** this (`tests/test_sigma_triplet.py` guards it).
 
-**关键转折都留痕在提交历史里**（每一步都配了守卫，所以不会静默回退）：
+**Every key turn is left behind in the commit history** (each step came with a guard, so it cannot silently regress):
 
-| 转折 | commit | 由此留下的守卫 |
+| Turn | commit | Guard it left behind |
 |---|---|---|
-| 建立唯一事实来源 `eval/canonical.py` | `fb0ee04` | `tests/test_canonical.py`——从原始功率日志重算校验 |
-| 撤回 bridge 头条，改用负载段每-token-能量口径 | `b78cbd8` | 全仓库旧口径数字守卫（`e1cdc1c`） |
-| README 旧头条降级为对立面 | `ca378f3` | `tests/test_docs_consistency.py` |
-| 补「主机不在账内、33.7% 是节点级上界」 | `a940816` | `tests/test_paper_boundaries.py` |
-| 撤回三处错误的「更正」——是新 harness 的 bug，不是旧数据的问题 | `ef8f0ac` | `--floor-decay-s 90` 写进默认协议 |
-| P5：地板回得去（推翻自己的担心） | `7b4507c` | `idle_window()` 必须记显存/SM 时钟以自证 |
-| σ 从算术变成实测相图 | `79fe68a` | `tests/test_sigma_triplet.py`（强制三元组） |
-| CI 卡口：用反向对照抓出一个**彻底失效**的守卫 | `9ff357d` | `.github/workflows/verify.yml`（不允许静默跳过） |
+| Establish the single source of truth `eval/canonical.py` | `fb0ee04` | `tests/test_canonical.py` — recomputed and checked against the raw power logs |
+| Retract the bridge headline, switch to the load-phase per-token-energy convention | `b78cbd8` | repository-wide guard on old-convention numbers (`e1cdc1c`) |
+| Demote the README's old headline to a counter-example | `ca378f3` | `tests/test_docs_consistency.py` |
+| Add "the host is not on the books; 33.7% is a node-level upper bound" | `a940816` | `tests/test_paper_boundaries.py` |
+| Retract three wrong "corrections" — it was a bug in the new harness, not a problem with the old data | `ef8f0ac` | `--floor-decay-s 90` written into the default protocol |
+| P5: the floor does come back (overturning my own worry) | `7b4507c` | `idle_window()` must record GPU memory and SM clock to prove itself |
+| σ goes from arithmetic to a measured phase diagram | `79fe68a` | `tests/test_sigma_triplet.py` (enforces the triplet) |
+| CI gate: a reverse control caught a **completely inert** guard | `9ff357d` | `.github/workflows/verify.yml` (no silent skips allowed) |
 
-**这套方法在本仓库自己身上抓到的东西（一个失效模式，三处静默表现）。**
+**This repository's self-audit is checking one specific thing**: **"a mechanism was added" and "the mechanism actually did something" are two different things**,
+and the code, the config and the commit message all report the former. What it checks is its own three cases:
 
-上面每一处转折都是同一个病：**"加了一个机制"与"机制真的起了作用"是两件事，
-而代码、配置与 commit message 报的都是前者。** 本仓库自己中过三次：
-
-| 声称 | 决定性数字揭示了什么 |
+| Claim | Decisive number (re-runnable) |
 |---|---|
-| bridge 注入了树距离偏置 | 注入被 `if attention_mask is not None` 挡住，而 sdpa 路径 **28/28 层传 `None`**（实测）⇒ **偏置从未施加** |
-| 门控省 33.7% | RAPL 域被发现**重复计数 3 次**（sysfs 一个域有多条路径），host 虚高 3×，读数**超过两颗 CPU 的物理上限** |
-| 稀疏换来节省 | **两个轴同时更差**（见下） |
+| the bridge injected a tree-distance bias | the injection was blocked by `if attention_mask is not None`, and the sdpa path passes **`None` in 28/28 layers** (measured) ⇒ that branch was never entered |
+| gating saves 33.7% | the RAPL domains **appear three times** under sysfs via three paths, so summing made the host 3× too high; the corrected node-level numbers are in §4 |
+| sparsity buys savings | **quality and energy get worse on both axes at once** (see below) |
 
-**"跳过 attention 块"这根杠杆的完整解剖**（`PAPER.md` §6.4；wikitext-103，Qwen2.5-7B，40 条 × 2048）：
+**The full anatomy of the "skip attention blocks" lever** (`PAPER.md` §6.4; wikitext-103, Qwen2.5-7B, 40 samples × 2048):
 
-| 保留比例 | PPL | vs full | 功率 | **J/token** |
+| Keep fraction | PPL | vs full | Power | **J/token** |
 |---|---|---|---|---|
-| 1.000（full） | 6.8200 | — | 296.7 W | **0.0238** |
+| 1.000 (full) | 6.8200 | — | 296.7 W | **0.0238** |
+| 0.4925 | 7.1974 | **×1.055** | — | — |
 | 0.469 | 7.7092 | **×1.130** | 298.9 W | **+24.8%** |
 | 0.219 | 15.3668 | **×2.253** | — | — |
 
-**功率一点没降**（prefill 算力受限，掩码不省功率只添开销）⇒ **质量与能量同时变差**，
-连符号上都谈不上省。这就是"只有 batch 是一阶杠杆"（§2）的反面样本。
+**There is no acceptable operating point, and the ceiling is structural.** The causal mask caps the
+keep fraction at **0.5002** on any sequence, and at **0.4925** — 98.5% of the mask retained, i.e.
+almost no sparsity left — PPL is still **×1.055**. Holding ≤×1.05 therefore requires retaining
+≥ 98.5% of the mask, which saves nothing; and at any retention low enough to save real compute, PPL
+has already crossed 5%. The sweep is monotone and steep (`README` §DSA curve: 0.4925→×1.055,
+0.4827→×1.091, 0.4691→×1.130, 0.4515→×1.175, 0.4300→×1.233, 0.4046→×1.307), every arm asserted to be
+genuinely sparse.
 
-**而在它理论上最该赢的位置，它输得最惨。** Amdahl 闸说注意力稀疏只在份额大时可能划算；
-ctx 16384 的份额是 **40.65%**（实测最高点）。在那里重测：
+**Power does not drop at all** (prefill is compute-bound; the mask saves no power and only adds overhead) ⇒ **quality and energy get worse at the same time**,
+so it is not even a saving in sign. This is the counter-example to "only batch is a first-order lever" (§2).
 
-| arm | tok/s | 功率 | **J/token** | vs full |
+**And where it should in theory win, it loses the worst.** The Amdahl gate says attention sparsity can only pay off when the share is large;
+at ctx 16384 the share is **40.65%** (the measured maximum). Re-measured there:
+
+| arm | tok/s | Power | **J/token** | vs full |
 |---|---|---|---|---|
 | full | 11182.8 | 294.0 W | **0.0263** | — |
-| 留 0.469 | 4166.5 | 280.8 W | 0.0674 | **+156.4%** |
-| 留 0.375 | 4143.2 | 284.2 W | 0.0686 | **+160.9%** |
+| keep 0.469 | 4166.5 | 280.8 W | 0.0674 | **+156.4%** |
+| keep 0.375 | 4143.2 | 284.2 W | 0.0686 | **+160.9%** |
 
-**吞吐塌 63%、功率只降 4.5% ⇒ 每 token 能量 +156%。** 机制就是掩码本身：16k 时那张加法掩码是
-`(1,28,16384,16384)` bf16 ≈ **15 GB/次**，GPU 在搬掩码而不是做 matmul。
-**这是本文结论最锋利的一种表述：在我们能构造出的最有利配置上，算力侧的碳杠杆比什么都不做贵 2.5 倍。**
+**Throughput collapses by 63%, power drops only 4.5% ⇒ per-token energy +156%.** The mechanism is the mask itself: at 16k that additive mask is
+`(1,28,16384,16384)` bf16 ≈ **15 GB per call**, and the GPU is moving the mask rather than doing matmuls.
+**This is the sharpest way to state this document's conclusion: on the most favourable configuration we could construct, the compute-side carbon lever is 2.5× more expensive than doing nothing.**
 
-**三个静默失效曾把它伪装成科学发现：**
+**How this operator acceptance procedure came about (each item corresponds to a reproducible pitfall):**
 
-1. **评测语料（14–256 token）短于窗口** ⇒ 掩码退回全连接。指纹不是报错而是**可疑的一致**：
-   PPL 13.4546 对 full 13.4550。**那不是"无损稀疏"，是把对照组跑了两遍。**
-2. **绝对功率冒充每 token 能量（旧口径，已失效）**：178.1÷49.9 对 158.7÷43.5 = **+2.2%**。
-   同一个错，隔几个月犯第二次；本仓库负载段 canonical 值为 full 189.36 W / bridge 181.18 W。
-3. **算子少一步 `transpose(1,2)`**：`(B,H,N,D)` 被调用方 `reshape(B,N,-1)` 当成 `(B,N,H·D)`——
-   元素数恰好相等故**不报错**，token 轴与 head 轴静默交换 ⇒ cos≈−0.02 被读成"稀疏毁保真"。
-   **定位它的控制组值得记一辈子**：构造一个掩码**逐位等价于完整因果**的配置，断言它必须复现基线 ——
-   修复前 cos = **−0.0405**，修复后 **0.999924**。**可证明中性的处理不复现基线时，错在管道，不在物理。**
+1. **The evaluation corpus must be longer than the operator's threshold.** Otherwise the mask falls back to full connectivity on short sequences,
+   **turning the treatment group into the control group**, and the symptom is not an error but **suspicious agreement**: PPL 13.4546 vs full 13.4550.
+2. **Report E/N, not absolute power.** Low power ≠ saved energy: power −10.9% corresponds to **2.2% more energy per token**
+   (old convention, superseded; the canonical load-phase values in this repository are full 189.36 W / bridge 181.18 W).
+3. **Assert the shape contract.** When the operator returns `(B,H,N,D)` while the contract requires `(B,N,H,D)`, the caller's `reshape(B,N,-1)`
+   **does not raise, because the element count happens to match**, and the token axis and the head axis are silently swapped.
+   **Localization technique**: construct a configuration whose mask is **bit-for-bit equivalent to full causal**, and assert that it must reproduce the baseline —
+   before the fix cos = −0.0405, after the fix **0.999924**. **When a provably neutral treatment does not reproduce the baseline, the fault is in the pipeline, not in the physics.**
 
-**由此新增的四条前置检查**（已落进代码与产物）：算子必须**自证生效**（`kept_frac<1` + 调用计数 > 0，
-写进 artifact）；评测语料必须**超过算子阈值**；能用"可证明中性的配置"当控制组就一定用；
-**改变吞吐的杠杆一律不报绝对功率。**
+**From this, four executable checks were fixed in place** (all of them landed in code and artifacts): the operator must **prove it took effect**
+(`kept_frac < 1` + call count > 0, written into the artifact); the evaluation corpus must **exceed the operator's threshold**;
+whenever a **provably neutral configuration** can be used as a control group, use it; **never report absolute power for a lever that changes throughput**.
 
-**第五条（2026-09-18 补）：偏差明显的结果，下结论前先多跑几次。** 单次偏离预期不构成证据，
-除非它超过会话分辨率地板（低 λ 处几个百分点）。这条对本仓库尤其适用 —— **这里的数字都是
-真测过的**，被修的是**记账与报告**，不是"有没有测"。§6.4 那个 16k 结果就是例子：
-它偏离预期 **+156%**，所以引用前必须重跑，并连同 **run-to-run 离散度**一起报。
+**A fifth (added 2026-09-18): for a result that deviates clearly, run it several times before concluding.** A single deviation from expectation is not evidence
+unless it exceeds the session resolution floor (a few percentage points at low λ). This applies especially to this repository — **the numbers here were all really measured**;
+what gets fixed is **the accounting and the reporting**, not "whether it was measured". The 16k result in §6.4 is the example:
+it deviates from expectation by **+156%**, so citing it requires a re-run, reported together with the **run-to-run dispersion**.
 
-> **一条不能含糊的区分。** "测了但记错账"与"那条路压根没输出过信息"在表格里长得像，
-> 但不是一回事：前者日志在、数字真、错在推论，**可以靠重跑与重新推导改正**；
-> 后者重记账救不了，因为底下从来没有测量。**前者是纪律失守，后者是死路。**
-> 本仓库的历史属于前者 —— 这里的数字都是真测的，被修的是记账与报告。
+> **A distinction that must not be blurred.** "Measured but mis-accounted" and "that path never produced information at all" look alike in a table,
+> but they are not the same thing: in the former the logs exist, the numbers are real, and the error is in the inference — **it can be corrected by re-running and re-deriving**;
+> the latter cannot be saved by re-accounting, because underneath there never was a measurement. **The former is a lapse of discipline; the latter is a dead end.**
+> This repository's history belongs to the former — the numbers here were all really measured, and what got fixed is the accounting and the reporting.
 
-**领域前沿从另一侧撞到了同一条边界。** 2025 年的稀疏 attention 线（NSA / MoBA / InfLLM-V2）
-有一个共同决定：稀疏**必须可训练、从预训练就在**，而不是推理期焊到预训练模型上 ——
-这正是我们的实测从反方向逼出来的结论。而且他们的出货选择直接复现了我们的量界：
-**InfLLM-V2 的出厂 `config.json` 写着 `dense_len = 8192`（低于此长度直接跑稠密）**，
-我们的实测交叉点在 ctx 4096（0.97× / 0.85×）；**MoBA 明确"prefill only，生成阶段切回 full attention"**，
-正是我们在 decode 下量到的 `Nq==1 → 全因果` 退化。
-**所以这根杠杆不是没解决 —— 是被搬到预训练里解决了；而在没解决的地方，生产配置
-恰好在我们的闸门预测的位置把它关掉。**
+**The field's frontier hit the same boundary from the other side.** The 2025 sparse-attention line (NSA / MoBA / InfLLM-V2)
+shares one decision: sparsity **must be trainable, present from pre-training**, rather than welded onto a pre-trained model at inference time —
+which is exactly the conclusion our measurements forced out from the opposite direction. And their shipping choices directly reproduce our quantity boundary:
+**InfLLM-V2's factory `config.json` says `dense_len = 8192` (below that length it runs dense)**,
+while our measured crossover is at ctx 4096 (0.97× / 0.85×); **MoBA explicitly says "prefill only, switch back to full attention during generation"**,
+which is exactly the `Nq==1 → full causal` degeneration we measured in decode.
+**So this lever is not unsolved — it was moved into pre-training and solved there; and where it is not solved, production configurations
+turn it off exactly where our gate predicts.**
 
 ---
 
-## 11. 三种场的稀疏化：一张对照表
+## 11. Sparsification in three fields: a comparison table
 
-这一节回答一个跨项目的问题：**稀疏化能不能省，取决于什么？** 结论不是"取决于算法"，
-而是取决于**场的性质**加上一道可测的闸门。每条「实测值」都带产物；没有产物的格子写「未测」。
+This section answers a cross-project question: **can sparsification save anything, and what does that depend on?** The answer is not "it depends on the algorithm"
+but on **the nature of the field** plus one measurable gate. Every "measured value" carries its artifact; cells without an artifact say "not measured".
 
-**先说最要紧的一处区分（2026-09-18 修订）：这里有两个杠杆，作用域不同。**
+**First, the most important distinction (revised 2026-09-18): there are two levers here, with different scopes.**
 
-| | 算子侧（少算） | 容量侧（让机器不在） |
+| | Operator side (compute less) | Capacity side (make the machine absent) |
 |---|---|---|
-| 省什么 | 每个 token/frame 的 FLOPs 与能量 | 整个租户/进程占的机器时间 |
-| 依赖什么 | **场的性质**（有无可证的近似 / 可测的饱和） | **调度决策，与场无关** |
-| 物理场 / 信号场 | ✅ | ✅ |
-| 语义场（LLM） | ❌ **实测全线为负**（见下表） | ✅ **73.5% / 33.7%，本仓库最大的一项** |
-| 需要新 kernel 吗 | 需要 | **不需要** |
+| What it saves | the FLOPs and energy of each token/frame | machine time occupied by a whole tenant/process |
+| What it depends on | **the nature of the field** (a provable approximation / a measurable saturation) | **a scheduling decision, independent of the field** |
+| Physical field / signal field | ✅ | ✅ |
+| Semantic field (LLM) | ❌ **measured negative across the board** (table below) | ✅ **73.5% / 33.7%, the largest item in this repository** |
+| Does it need a new kernel? | Yes | **No** |
 
-"省碳只能做多模态"**成立 —— 但只对算子侧成立**；容量侧与场无关，它不要求任何算子，
-只要求机器真的闲着。而多模态之所以是算子侧唯一的战场，是**机制**而不是巧合：
-图像/视频 token 把 prefill 拉到 16k 以上，注意力份额随之跨过 Amdahl 闸的 30% 线
-（实测 batch=1 从 ctx 4096 的 27.33% 升到 16384 的 **40.65%**），文本 LLM 在同样硬件上走不到那条线。
+"Carbon saving can only be done in multimodal" **holds — but only for the operator side**; the capacity side is independent of the field, requires no operator,
+and only requires the machine to actually be idle. And the reason multimodal is the only battlefield on the operator side is a **mechanism**, not a coincidence:
+image/video tokens push prefill past 16k, and the attention share then crosses the 30% line of the Amdahl gate
+(measured at batch=1: from 27.33% at ctx 4096 to **40.65%** at 16384), while a text LLM on the same hardware never reaches that line.
 
-| 维度 | 物理场（宇宙学 / HMMP） | 语义场（LLM） | 信号场（扩散 / 视频 / 脑） |
+| Dimension | Physical field (cosmology / HMMP) | Semantic field (LLM) | Signal field (diffusion / video / brain) |
 |---|---|---|---|
-| 基本单元 | 粒子 / 质量 | token | patch / 帧 / ROI |
-| 相互作用 | 引力，长程但 `1/r²` 衰减 | 注意力，**长程且距离无关** | 局部相关，越远越无关 |
-| 冗余在哪 | 远场可用多极展开近似 | 语义冗余（低层统计量抓不住） | 信号冗余（方差/差分能量抓得住） |
-| **可稀疏性的依据** | **物理近似有误差界**（可证） | **无误差界**；窗口化的保真代价**尚未干净测出**——当前掩码有 bug（见下表），塌陷被它混淆，**不能据此断定"稀疏在 LLM 上不行"** | 信号饱和（实测），无误差界；且**结构确实存在、正在被丢掉**——邻库 TAG 在 Qwen2.5-VL-7B 上 360 次推理：打乱帧序后 `p_true = 0.000` vs `p_presentation = 1.000`，模型在逐帧转录给定顺序 |
-| 稀疏化代价 | 有界：**完整算子 vs 暴力精确 N 体，全局相对误差 0.001996、cos 0.999998**（N=2000, θ=0.5）；16.7M 粒子零违例 | **功耗 −12.3%、吞吐 −32.6% ⇒ E/N +21~31%**；真块稀疏 16k 仅 **2.14×**，**4k 及以下净亏**（0.97× / 0.85×） | 端到端**未测** |
-| 该上的算子 | Barnes-Hut 多极展开、近场精确 + 远场截断 | 四算子最小化 / KV cache / 量化 / **容量（共驻、门控）** | CGA 浓度门、DAC 时间饱和门、块带状稀疏、QUBO 选帧 |
-| **不该上的算子** | 信号层稀疏化 | **信号层稀疏化**：窗=16 丢掉 **59.2%** 注意力质量；V 窗口内余弦 **0.217**（不冗余）；**把 mask 落地成稠密加法掩码**（关掉融合后端，实测慢 **27–38.7×**） | Barnes-Hut |
-| 主测量 | 相对误差 / bound looseness | **E/N + 吞吐 + 保真度** | 跳过率 + 质量 + **端到端吞吐** |
-| 判据 | zero violations | **CI 不含 0**，两个上下文同向 | 跳过率 / 质量 / 吞吐**三者同时报** |
+| Basic unit | particle / mass | token | patch / frame / ROI |
+| Interaction | gravity, long-range but decaying as `1/r²` | attention, **long-range and distance-independent** | local correlation, less relevant the farther away |
+| Where the redundancy is | the far field can be approximated by a multipole expansion | semantic redundancy (low-order statistics cannot capture it) | signal redundancy (variance / difference energy can capture it) |
+| **Basis for sparsifiability** | **the physical approximation has an error bound** (provable) | **no error bound**; the fidelity cost of windowing **has not yet been measured cleanly** — the current mask has a bug (see the table below), the collapse is confounded with it, and **one cannot conclude from this that "sparsity does not work on LLMs"** | signal saturation (measured), no error bound; and **the structure really exists and is being thrown away** — the sibling repository TAG ran 360 inferences on Qwen2.5-VL-7B: after shuffling the frame order, `p_true = 0.000` vs `p_presentation = 1.000`, and the model transcribes the frames in the given order |
+| Cost of sparsification | bounded: **full operator vs brute-force exact N-body, global relative error 0.001996, cos 0.999998** (N=2000, θ=0.5); zero violations over 16.7M particles | **power −12.3%, throughput −32.6% ⇒ E/N +21~31%**; real block sparsity at 16k is only **2.14×**, and **a net loss at 4k and below** (0.97× / 0.85×) | end-to-end **not measured** |
+| The operator to use | Barnes-Hut multipole expansion, exact near field + truncated far field | four-operator minimization / KV cache / quantization / **capacity (co-residency, gating)** | CGA concentration gate, DAC temporal saturation gate, block-banded sparsity, QUBO frame selection |
+| **The operator not to use** | signal-level sparsification | **signal-level sparsification**: window=16 throws away **59.2%** of attention mass; within-window V cosine **0.217** (not redundant); **materializing the mask into a dense additive mask** (turns off the fused backend, measured **27–38.7× slower**) | Barnes-Hut |
+| Main measurement | relative error / bound looseness | **E/N + throughput + fidelity** | skip rate + quality + **end-to-end throughput** |
+| Criterion | zero violations | **CI excludes 0**, both contexts in the same direction | skip rate / quality / throughput **all reported together** |
 
-**把"该量什么"变成数字**（全部有产物）：
+**Turning "what to measure" into numbers** (all with artifacts):
 
-| 结论 | 数值 | 读数 |
+| Conclusion | Value | Read-out |
 |---|---|---|
-| **注意力端到端份额**（Amdahl 闸的输入） | b1：25.14 / 27.33 / **40.65%**（ctx 1024/4096/16384）；b8：19.05 / 23.24 / **39.05%** | `remote/probe_attention_share.py` |
-| LLM 注意力在 **batch=1 解码一步**里占多少 | **~6%**（1.3 ms / 22 ms） | `remote/probe_bridge_overhead.py` |
-| 同一个稀疏化的实现开销 | `block_sparse_attention` **10.3×** 朴素注意力 / 层 | 同上 |
-| bridge 的每 token 能量（n=5、两上下文） | **+21.4% / +31.4%**，CI 不含 0 | `remote/measure_bridge_vs_full.py` |
-| **现状「稀疏」路径 vs 裸 dense SDPA** | 4k **慢 27×**、16k **慢 38.7×** —— 稠密加法掩码，**一个 FLOP 都没省** | `remote/proto_prefill_blocksparse.py` |
-| **真块稀疏（FlexAttention）** | 16k **2.14×**（端到端 projection −21.7%）；**4k 净亏**（0.97× / 0.85×） | 同上 |
-| 「不物化 causal mask」这条捷径 | **否证**：默认 sdpa 路径**本来就不物化**（`mask_none_frac = 1.0`），收益记 **1.00×** | `remote/measure_l1_mask_free.py` |
-| DSA 稀疏路径的**接缝**是否干净 | 控制组（窗口 ≥ Nk）`max\|Δ\| = 0.0000e+00` —— **逐位相同，接缝无问题** | `remote/probe_dsa_interface_live.py` |
-| DSA 稀疏路径的**保真**为何崩 | `cos ≈ −0.02` **且与 window 无关**（1024/512/256 全一样）⇒ 掩码构造 bug 主导：2048 行里 **1364 行**被整行放开成全因果 | 同上 + 本地掩码拆解 |
-| CGA 门在真实 LLM 注意力上的触发率 | **17.4%** 的行越过 0.85 | `remote/probe_attention_geometry.py` |
-| CGA 替代式 `out = V.mean()` 的前提 | 窗口内 V 余弦 **0.217** ⇒ 前提不成立 | 同上 |
-| SASA `window=16` 丢掉的质量 | **59.2%** | 同上 |
-| **DSA 稀疏的真实质量代价**（wikitext-103，Qwen2.5-7B，40 条 × 2048 token，每条都验证为真稀疏） | 保留 47% → PPL **×1.130**；38% → **×1.408**；31% → **×1.707**；22% → **×2.253**（full PPL 6.8200） | `remote/measure_dsa_ppl.py` |
-| **DSA 稀疏的能量代价**（wikitext-103，Qwen2.5-7B，40×2048 prefill，**只报 E/N**） | 保留 47% → **+23.3% J/token**（12480.0 → 10081.0 tok/s，功率仅 296.5 → 295.4 W）；保留 38% → **+26.0%** | `remote/measure_dsa_energy.py` |
-| 同一算子"质量无损"的结论 | **旧口径，已失效**：评测语料仅 14–256 token，`Nk <= window` 使掩码**退回全连接**；"PPL 13.4546 vs full 13.4550，差 0.0004"正是"算的就是 full"的指纹，不是无损的证据 | 同上（护栏 `really_sparse` + `kept_frac<1`） |
-| 同一算子此前"省电 −10.9%"的结论 | **旧口径，已失效**：那是绝对功率，不是每 token 能量。178.1 W ÷ 49.9 tok/s = **3.569 J/token** 对 158.7 W ÷ 43.5 tok/s = **3.648 J/token** ⇒ **每 token 反而多耗 2.2%**（本仓库负载段 canonical 值为 full 189.36 W / bridge 181.18 W，见 §6）。改按 E/N 实测后的结论见上一行 | 同上 + 本文 §6 的 E/N 口径 |
-| **双输定案** | 文本注意力窗口稀疏：留 47% ⇒ **+13.0% PPL 且 +23.3% J/token**；留 22% ⇒ **+125% PPL**。**质量与能量同时变差**，不存在可接受的甜点 | 上两行 + Amdahl 闸（16k 上限 −21.7%、4k 以下净亏） |
+| **End-to-end attention share** (the Amdahl gate's input) | b1: 25.14 / 27.33 / **40.65%** (ctx 1024/4096/16384); b8: 19.05 / 23.24 / **39.05%** | `remote/probe_attention_share.py` |
+| How much of a **batch=1 decode step** LLM attention takes | **~6%** (1.3 ms / 22 ms) | `remote/probe_bridge_overhead.py` |
+| Implementation overhead of the same sparsification | `block_sparse_attention` **10.3×** naive attention / layer | same |
+| The bridge's per-token energy (n=5, two contexts) | **+21.4% / +31.4%**, CI excludes 0 | `remote/measure_bridge_vs_full.py` |
+| **Current "sparse" path vs bare dense SDPA** | **27× slower** at 4k, **38.7× slower** at 16k — a dense additive mask, **not a single FLOP saved** | `remote/proto_prefill_blocksparse.py` |
+| **True block sparsity (FlexAttention)** | **2.14×** at 16k (end-to-end projection −21.7%); **net loss at 4k** (0.97× / 0.85×) | same |
+| The shortcut "don't materialize the causal mask" | **falsified**: the default sdpa path **does not materialize it anyway** (`mask_none_frac = 1.0`), the gain is recorded as **1.00×** | `remote/measure_l1_mask_free.py` |
+| Is the **seam** of the DSA sparse path clean? | control group (window ≥ Nk) `max\|Δ\| = 0.0000e+00` — **bit-for-bit identical, no seam problem** | `remote/probe_dsa_interface_live.py` |
+| Why the **fidelity** of the DSA sparse path collapses | `cos ≈ −0.02` **and independent of window** (identical at 1024/512/256) ⇒ a mask-construction bug dominates: of 2048 rows, **1364 rows** are opened up entirely to full causal | same + local mask dissection |
+| Trigger rate of the CGA gate on real LLM attention | **17.4%** of rows cross 0.85 | `remote/probe_attention_geometry.py` |
+| Precondition of the CGA substitute `out = V.mean()` | within-window V cosine **0.217** ⇒ the precondition does not hold | same |
+| Mass thrown away by SASA `window=16` | **59.2%** | same |
+| **True quality cost of DSA sparsity** (wikitext-103, Qwen2.5-7B, 40 samples × 2048 tokens, each verified truly sparse) | keep 47% → PPL **×1.130**; 38% → **×1.408**; 31% → **×1.707**; 22% → **×2.253** (full PPL 6.8200) | `remote/measure_dsa_ppl.py` |
+| **Energy cost of DSA sparsity** (wikitext-103, Qwen2.5-7B, 40×2048 prefill, **E/N only**) | keep 47% → **+23.3% J/token** (12480.0 → 10081.0 tok/s, power only 296.5 → 295.4 W); keep 38% → **+26.0%** | `remote/measure_dsa_energy.py` |
+| The earlier conclusion that the same operator was "quality-lossless" | **old convention, superseded**: the evaluation corpus was only 14–256 tokens, and `Nk <= window` made the mask **fall back to full connectivity**; "PPL 13.4546 vs full 13.4550, difference 0.0004" is exactly the fingerprint of "what was computed is full", not evidence of no loss | same (guards `really_sparse` + `kept_frac<1`) |
+| The same operator's earlier "saves power −10.9%" conclusion | **old convention, superseded**: that was absolute power, not per-token energy. 178.1 W ÷ 49.9 tok/s = **3.569 J/token** vs 158.7 W ÷ 43.5 tok/s = **3.648 J/token** ⇒ **2.2% more energy per token** (the canonical load-phase values in this repository are full 189.36 W / bridge 181.18 W, see §6). For the conclusion after switching to measured E/N, see the previous row | same + the E/N convention in §6 of this document |
+| **Double defeat, settled** | text attention window sparsity: keep 47% ⇒ **+13.0% PPL and +23.3% J/token**; keep 22% ⇒ **+125% PPL**. **Quality and energy get worse simultaneously**; there is no acceptable sweet spot | the two rows above + the Amdahl gate (16k ceiling −21.7%, net loss below 4k) |
 
-**跨库独立印证（邻库 `long_output_inference`，同为 A800 实测，2026-09-18 对齐）**
+**Cross-repository independent corroboration (sibling repository `long_output_inference`, also measured on an A800, aligned 2026-09-18)**
 
-| 结论 | 数值 | 与本文的关系 |
+| Conclusion | Value | Relation to this document |
 |---|---|---|
-| 解码步延迟对上下文长度**几乎平坦** | 21.18 ms（2K）vs 21.20 ms（8K）—— "16 GiB 权重主导访存，1 GiB KV 是噪声" | **独立复现**了本文"解码是权重带宽受限"（本文口径 14 GB/步 vs KV 117 MB/步） |
-| KV 优化买到的是什么 | **并发与容量，不是每步延迟** | 与本文对量化的结论一致（显存 14.19→5.18 G，冷启动仅 −1%） |
-| 长输出工作负载里 prefill 占端到端 | **0.1%**（2048-in / 8192-out；decode 占 99.9%） | ⇒ 注意力稀疏化在该工作负载上**没有任何空间**（Amdahl 闸要 >30%） |
-| 真正打赢的手段与其收益 | 调度（短请求 P99 **−51.2%**）、prefill/decode 解耦（decode 总时 **−42.9%**、P99 **−55.7%**） | ⇒ 语义场的收益来自**容量/调度侧**，不是算子侧 |
-| eager vs SDPA 注意力实现开销 | **3.09×**（batch 8、ctx 4096、71.22 ms） | 说明"用上融合 kernel"确值钱——但**默认路径已经用上了**（见上表 L1 那一行的否证） |
+| Decode-step latency is **almost flat** in context length | 21.18 ms (2K) vs 21.20 ms (8K) — "16 GiB of weights dominate the memory traffic, 1 GiB of KV is noise" | **independently reproduces** this document's "decode is weight-bandwidth-bound" (this document's convention: 14 GB/step vs KV 117 MB/step) |
+| What KV optimization buys | **concurrency and capacity, not per-step latency** | consistent with this document's conclusion on quantization (GPU memory 14.19→5.18 G, cold start only −1%) |
+| Share of prefill in end-to-end for long-output workloads | **0.1%** (2048-in / 8192-out; decode is 99.9%) | ⇒ attention sparsification has **no room at all** in that workload (the Amdahl gate wants >30%) |
+| The measures that actually win, and their gains | scheduling (short-request P99 **−51.2%**), prefill/decode disaggregation (total decode time **−42.9%**, P99 **−55.7%**) | ⇒ the semantic field's gains come from the **capacity/scheduling side**, not the operator side |
+| eager vs SDPA attention implementation overhead | **3.09×** (batch 8, ctx 4096, 71.22 ms) | shows that "using a fused kernel" really is worth money — but **the default path already uses one** (see the falsification in the L1 row above) |
 
-> **关于引用邻库数字的纪律。** 本表**不再引用** DSA-HMMP `TRITON_RESULTS.md` 的
-> "kernel 12.89× → 端到端 1.04×" —— 该库主 README §6.9 已明确废弃这一族数字
-> （"must not be cited as a performance result"，原因是真 fp16 DiT 上自研稀疏 kernel
-> **比 FlashAttention 慢 1.82×**，且 fp32 上的 2.56× 是 **weak-baseline artifact**）。
-> 改引其**当前**口径：等 FLOPs 预算下**整头跳过比稀疏带少损失 10–50× 保真**。
-> 教训：**引用外部数字前必须核对对方当前的 README，不能只读它的 docs/。**
+> **Discipline for citing sibling-repository numbers.** This table **no longer cites** the DSA-HMMP `TRITON_RESULTS.md`
+> "kernel 12.89× → end-to-end 1.04×" — that repository's main README §6.9 explicitly retires that family of numbers
+> ("must not be cited as a performance result", because on a real fp16 DiT their own sparse kernel is
+> **1.82× slower than FlashAttention**, and the 2.56× on fp32 is a **weak-baseline artifact**).
+> It cites their **current** convention instead: under an equal-FLOPs budget, **skipping whole heads loses 10–50× less fidelity than sparse bands do**.
+> Lesson: **before citing an external number you must check the other side's current README, not just its docs/.**
 
-> **一条方法论结论（比上面任何一个数都重要）。** DSA 稀疏这条线连续踩了三个坑，
-> 全都是**同一个形状：数字看起来完全合法，但量的是别的东西**——
-> ① 评测语料太短 ⇒ `Nk <= window` 退回全连接 ⇒ "PPL 无损"；
-> ② 绝对功率冒充每 token 能量 ⇒ "省电 10.9%"（实为 **+2.2% J/token**）；
-> ③ 算子少一步 `transpose(1, 2)` ⇒ token 轴与 head 轴静默交换 ⇒ cos ≈ 0，被读成
-> "稀疏毁保真"（实测真根因，掩码本身逐位正确）。
-> **因此本仓库新增的每条稀疏/量化结论都必须先过「空转护栏」**：`kept_frac < 1`、
-> `get_call_count() > 0`、日志里打印 `sparsely_verified`。没有护栏的稀疏结论一律作废。
+> **A methodological conclusion (more important than any number above).** The DSA sparsity line stepped into three pits in a row,
+> all with **the same shape: the number looks entirely legitimate, but it measures something else** —
+> ① the evaluation corpus was too short ⇒ `Nk <= window` fell back to full connectivity ⇒ "PPL lossless";
+> ② absolute power masquerading as per-token energy ⇒ "saves 10.9%" (actually **+2.2% J/token**);
+> ③ the operator missed one `transpose(1, 2)` ⇒ the token axis and the head axis were silently swapped ⇒ cos ≈ 0, read as
+> "sparsity destroys fidelity" (the measured true root cause; the mask itself is bit-for-bit correct).
+> **Therefore every new sparsity/quantization conclusion in this repository must first pass the "idling guard"**: `kept_frac < 1`,
+> `get_call_count() > 0`, and printing `sparsely_verified` in the log. Any sparsity conclusion without a guard is void.
 
-> **Amdahl 闸（可执行判据，`remote/probe_attention_share.py`）**：被稀疏化部件的端到端份额
-> **< 10% ⇒ 不做**；10–30% ⇒ 只有"零记账开销"的实现才可能正收益；> 30% 才值得当一等手段。
-> 推论：**在 batch=1 解码上做注意力稀疏化，数学上不可能赢**（份额 6%，且 KV 只占字节 0.8%、
-> 权重占 99%）；**战场在 prefill / 长上下文**。按份额排序的投入顺序是
-> **容量侧（73.5% / 33.7%）> 权重侧（量化 / 投机解码）> 长上下文注意力**。
+> **The Amdahl gate (an executable criterion, `remote/probe_attention_share.py`)**: the end-to-end share of the part being sparsified
+> **< 10% ⇒ don't do it**; 10–30% ⇒ only an implementation with zero accounting overhead can possibly be net positive; > 30% is where it deserves to be a first-class measure.
+> Corollary: **doing attention sparsification on batch=1 decode cannot win mathematically** (share 6%, and KV is only 0.8% of the bytes
+> while weights are 99%); **the battlefield is prefill / long context**. The investment order, ranked by share, is
+> **capacity side (73.5% / 33.7%) > weight side (quantization / speculative decoding) > long-context attention**.
 
-**一句话**：能省的从来不是"稀疏"这个动作，而是**少做一整个计算单元**；
-实测里吃掉收益的，几乎总是**实现开销**，不是算法。
+**In one sentence**: what can be saved is never the act of "sparsifying", but **doing one whole computational unit less**;
+and in measurement, what eats the gains is almost always **implementation overhead**, not the algorithm.
 
-**第二句（2026-09-18 补）**：**算子侧的省碳是场的性质问题，容量侧的省碳不是。**
-前者在语义场上实测全线为负（份额被 Amdahl 闸卡住、保真在窗口化下直接崩），
-所以它只在物理场与信号场（多模态 / 长 prefill）里有立足点；
-后者不需要任何算子、不需要碳信号，只要求机器真的闲着 —— 而它是本仓库最大的一项。
+**A second sentence (added 2026-09-18)**: **carbon saving on the operator side is a question about the nature of the field; carbon saving on the capacity side is not.**
+The former measures negative across the board in the semantic field (the share is blocked by the Amdahl gate, fidelity collapses outright under windowing),
+so it only has a foothold in physical and signal fields (multimodal / long prefill);
+the latter needs no operator and no carbon signal, and only requires the machine to actually be idle — and it is the largest item in this repository.
 
 ---
 
-**一句话收尾**：选择只乘在可搬移份额上；瓶颈在份额，不在策略。
-抬高 σ 的手段永远是"让机器真的不在"——时间上叫门控，空间上叫"路由到本来就醒着的机队"。
+**Closing line**: choice only multiplies the shiftable share; the bottleneck is the share, not the policy.
+The way to raise σ is always "make the machine really absent" — in time that is called gating, in space it is called "route to a fleet that is already awake".
 
-**而"让机器真的不在"是容量决策，不是控制决策——这正是本文与领域共识的分歧点**：
-领域在优化"什么时候跑"（控制），实测说那只能搬动 0.198%；能搬动的是"机器在不在"（容量）。
+**And "make the machine really absent" is a capacity decision, not a control decision — which is exactly where this document disagrees with the field's consensus**:
+the field is optimizing "when to run" (control); measurement says that can move only 0.198%; what can be moved is "whether the machine is there" (capacity).

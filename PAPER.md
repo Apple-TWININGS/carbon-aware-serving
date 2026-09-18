@@ -259,6 +259,37 @@ argument of §5.7 is conditional twice over: standby must reach zero *and* the h
 drawing. Measuring the host needs a meter we do not have in a container; §A.5 specifies the
 experiment (E2) that closes it.
 
+**E2 has now been run, and the parameter is no longer assumed.** The container exposes RAPL
+(`/sys/class/powercap/*/energy_uj`), which gives CPU-package energy for both sockets, so the host
+term can be measured even without a wall meter (rung 3 of the E2 ladder; it excludes PSU losses,
+DRAM, disks, NICs and fans, so the result is an **upper bound**, as the artifact's
+`node_estimate_complete = false` records). Over 60 windows — 30 always-on and 30 gated, randomised,
+10 Hz sampling — the measured host power is:
+
+| Quantity | always-on | gated | change |
+|---|---|---|---|
+| GPU | 62.00 W | 42.76 W | **−31.0%** |
+| host (RAPL CPU packages ×2) | 280.46 W | 279.87 W | **−0.2%** |
+| **node (GPU + host)** | **341.88 W** | **322.34 W** | **−5.7%** |
+
+**The host does not idle down at all** (+0.6 W, i.e. within noise, against the E2 criterion of
+"drops below 10 W and by more than 5 W"), and the GPU accounts for only **18.1%** of the node's idle
+draw. The 33.7% GPU-only saving therefore dilutes to **5.7% at the node** — a factor of 5.9 — which
+lands below this paper's own Amdahl gate for a lever worth doing (<10%). The extrapolation from the
+table above agrees: at P_host = 280 W the row arithmetic gives 33.8% × 69.0/(69.0+280) ≈ 6.7%,
+against 5.7% measured, so **the table's arithmetic was right and only its parameter range was
+short** — the true host draw is roughly twice the largest value the table considered.
+
+The consequence for the paper is a boundary, not a retraction: the capacity lever is the largest
+thing we measure *on the GPU*, and §4.6 already declines to claim node-level savings. E2 fixes the
+size of that gap rather than closing it — completing it needs the five missing components, at which
+point the node-level figure can only fall further.
+
+> ⚠️ The scope of this measurement: rung 3 covers GPU plus CPU packages only. PSU losses would
+> *raise* node power and therefore *lower* the saving; DRAM, disks, NICs and fans are roughly
+> constant and dilute it as well. **5.7% is an upper bound on the node-level saving, not an
+> estimate of it.**
+
 ### 3.6 Duty cycling
 
 If the accelerator can be returned to a lower-power state during idle, with wake cost T_wake

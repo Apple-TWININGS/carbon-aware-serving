@@ -1,0 +1,2949 @@
+{
+ "model": "/root/autodl-tmp/models/Qwen2.5-7B-Instruct",
+ "machine": {
+  "hostname": "autodl-container-c69945a881-7e7838cc",
+  "platform": "Linux-4.19.90-2107.6.0.0192.8.oe1.bclinux.x86_64-x86_64-with-glibc2.35",
+  "python": "3.12.3",
+  "cpu_count": 112,
+  "cpu_model": [
+   "Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz"
+  ],
+  "gpus": [
+   "0, NVIDIA A800 80GB PCIe, 81920 MiB"
+  ]
+ },
+ "started_utc": "2026-09-18T08:46:04Z",
+ "finished_utc": "2026-09-18T10:02:48Z",
+ "load_type": "idle_ab_gating",
+ "gpu_indices": "all",
+ "sampling_hz": 10.0,
+ "sampling_interval_s": 0.1,
+ "meter_interval_overrides": {},
+ "meters_used": [
+  {
+   "id": "gpu",
+   "kind": "nvidia_smi",
+   "rung": 3,
+   "level": "gpu",
+   "source": "nvidia-smi --query-gpu=power.draw（卡自己的 DC 侧读数）",
+   "blind_spots": [
+    "只有卡，没有主机——这正是本实验要补的那部分",
+    "每张卡的板级功率，不含 PSU 损耗、不含 PCIe 供电线损耗",
+    "驱动上报的是滑动平均/瞬时估计，粒度约 10–20 ms（nvidia-smi 100 ms 够用）"
+   ]
+  },
+  {
+   "id": "rapl_host",
+   "kind": "rapl_powercap",
+   "rung": 3,
+   "level": "host_package",
+   "source": "/sys/class/powercap/*/energy_uj（CPU 包累积能量差分）",
+   "blind_spots": [
+    "**只覆盖 CPU 包**：不含 PSU 损耗、DRAM（除非单独有 dram 域）、磁盘、网卡、风扇",
+    "读 energy_uj 通常需要 root；容器里常常读不到",
+    "psys 域（若使用）是平台级，口径比 package 宽，但仍不含 PSU 损耗与磁盘",
+    "能量计数器会回绕（用 max_energy_range_uj 处理）与在虚拟机里失真"
+   ]
+  }
+ ],
+ "rung_used": 3,
+ "rung_note": "rung 3 是**不完整的节点估计**：GPU + 主机 RAPL，缺 PSU 损耗/DRAM/磁盘/网卡",
+ "node_estimate_complete": false,
+ "node_meter_id": null,
+ "rung_probe": {
+  "rung1_http_plug": {
+   "available": false,
+   "detail": "未给 --plug-url（Shelly/Tasmota 风格插座：--plug-url http://<ip>/status）",
+   "meters": []
+  },
+  "rung2_bmc": {
+   "available": false,
+   "detail": "Redfish：未给 --redfish-url；ipmitool：找不到 ipmitool（Debian/Ubuntu: apt install ipmitool）",
+   "meters": []
+  },
+  "rung3_software_fallback": {
+   "available": true,
+   "detail": "GPU：1 张卡可见；RAPL：2 个 package 域可读，物理上界 470.0 W：package-0, package-1",
+   "meters": [
+    {
+     "id": "gpu",
+     "kind": "nvidia_smi",
+     "rung": 3,
+     "level": "gpu",
+     "source": "nvidia-smi --query-gpu=power.draw（卡自己的 DC 侧读数）",
+     "blind_spots": [
+      "只有卡，没有主机——这正是本实验要补的那部分",
+      "每张卡的板级功率，不含 PSU 损耗、不含 PCIe 供电线损耗",
+      "驱动上报的是滑动平均/瞬时估计，粒度约 10–20 ms（nvidia-smi 100 ms 够用）"
+     ]
+    },
+    {
+     "id": "rapl_host",
+     "kind": "rapl_powercap",
+     "rung": 3,
+     "level": "host_package",
+     "source": "/sys/class/powercap/*/energy_uj（CPU 包累积能量差分）",
+     "blind_spots": [
+      "**只覆盖 CPU 包**：不含 PSU 损耗、DRAM（除非单独有 dram 域）、磁盘、网卡、风扇",
+      "读 energy_uj 通常需要 root；容器里常常读不到",
+      "psys 域（若使用）是平台级，口径比 package 宽，但仍不含 PSU 损耗与磁盘",
+      "能量计数器会回绕（用 max_energy_range_uj 处理）与在虚拟机里失真"
+     ]
+    }
+   ],
+   "complete": false
+  }
+ },
+ "windows_per_arm": 30,
+ "meets_min_windows": true,
+ "window_seconds": 60.0,
+ "settle_seconds": 15.0,
+ "order": "random",
+ "seed": 20260102,
+ "schedule": [
+  "on",
+  "gated",
+  "on",
+  "gated",
+  "on",
+  "gated",
+  "gated",
+  "gated",
+  "on",
+  "gated",
+  "gated",
+  "gated",
+  "gated",
+  "on",
+  "gated",
+  "gated",
+  "on",
+  "gated",
+  "gated",
+  "gated",
+  "on",
+  "on",
+  "on",
+  "gated",
+  "on",
+  "on",
+  "on",
+  "on",
+  "on",
+  "on",
+  "gated",
+  "on",
+  "on",
+  "on",
+  "on",
+  "gated",
+  "on",
+  "on",
+  "on",
+  "on",
+  "on",
+  "on",
+  "gated",
+  "gated",
+  "gated",
+  "gated",
+  "on",
+  "on",
+  "on",
+  "gated",
+  "on",
+  "gated",
+  "gated",
+  "gated",
+  "gated",
+  "gated",
+  "on",
+  "gated",
+  "gated",
+  "gated"
+ ],
+ "worker_mode_requested": "auto",
+ "worker_mode_actual": "model",
+ "worker_fallback_reason": null,
+ "worker_restarts": 13,
+ "host_sleep_allowed": false,
+ "host_sleep_used": false,
+ "host_sleep_cmd": null,
+ "host_sleep_seconds": 0.0,
+ "wall_clock_s": 4603.744966268539,
+ "interrupted": false,
+ "windows_completed": 60,
+ "problems": [],
+ "honest_limits": [
+  "门控臂只是「worker 进程退出」；主机是否也跟着降下来是**测量出来的**，不是假设的。",
+  "节点表口径（插座/BMC）与 GPU 表口径（nvidia-smi，DC 侧）不同，host = node − gpu 里含 PSU 损耗，是近似值。",
+  "rung 3 的节点数字由 GPU + 主机 RAPL 拼出，缺 PSU 损耗/DRAM/磁盘/网卡，只可当上界使用。",
+  "若 --allow-host-sleep 生效，睡眠区间的功率本机采不到（采样器随主机一起停），产物里的睡眠期功率是 unmeasured，不是 0。",
+  "worker 若因 torch/CUDA 不可用退化成 sleep_only，常开臂就没有持有 GPU 上下文，该轮 A/B 不能用来解释 GPU 门控（见 worker_mode_actual）。"
+ ],
+ "rows": [
+  {
+   "window": 1,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.838015794754028,
+    "pid": 43060,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789721187.830867,
+   "t_end": 1789721247.8309374,
+   "duration_s": 60.000070333480835,
+   "started_utc": "2026-09-18T08:46:27Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 61.8,
+     "mean_W": 61.92701666666667,
+     "min_W": 60.9,
+     "max_W": 64.08,
+     "p10_W": 61.31,
+     "p90_W": 62.88
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 282.4005696669883,
+     "mean_W": 282.21495170657215,
+     "min_W": 261.86877722126434,
+     "max_W": 315.1846983571572,
+     "p10_W": 271.1882372186411,
+     "p90_W": 292.73650699084556
+    }
+   },
+   "node_W": 344.2005696669883,
+   "gpu_W": 61.8,
+   "rapl_host_W": 282.4005696669883,
+   "host_W": 282.4005696669883,
+   "max_gap_s": 0.05408143997192383
+  },
+  {
+   "window": 2,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16399502754211426,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789721262.9957104,
+   "t_end": 1789721322.9957807,
+   "duration_s": 60.000070333480835,
+   "started_utc": "2026-09-18T08:47:42Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.86,
+     "mean_W": 42.88081666666667,
+     "min_W": 42.66,
+     "max_W": 43.36,
+     "p10_W": 42.76,
+     "p90_W": 43.06
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.6301298000165,
+     "mean_W": 281.0919285266297,
+     "min_W": 265.1628398799051,
+     "max_W": 304.99066234169936,
+     "p10_W": 268.61906111540975,
+     "p90_W": 291.9779859878059
+    }
+   },
+   "node_W": 322.4901298000165,
+   "gpu_W": 42.86,
+   "rapl_host_W": 279.6301298000165,
+   "host_W": 279.6301298000165,
+   "max_gap_s": 0.05351376533508301
+  },
+  {
+   "window": 3,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.767714977264404,
+    "pid": 46419,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789721345.7643924,
+   "t_end": 1789721405.7644615,
+   "duration_s": 60.00006914138794,
+   "started_utc": "2026-09-18T08:49:05Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 61.9,
+     "mean_W": 62.09891666666667,
+     "min_W": 61.41,
+     "max_W": 63.98,
+     "p10_W": 61.61,
+     "p90_W": 62.98
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 283.7000282315681,
+     "mean_W": 283.03248842902843,
+     "min_W": 259.4879645976915,
+     "max_W": 306.5308651971534,
+     "p10_W": 269.5324905471346,
+     "p90_W": 294.0935806031633
+    }
+   },
+   "node_W": 345.6000282315681,
+   "gpu_W": 61.9,
+   "rapl_host_W": 283.7000282315681,
+   "host_W": 283.7000282315681,
+   "max_gap_s": 0.0771176815032959
+  },
+  {
+   "window": 4,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.1638479232788086,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789721420.9293473,
+   "t_end": 1789721480.9294202,
+   "duration_s": 60.000072956085205,
+   "started_utc": "2026-09-18T08:50:20Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.96,
+     "mean_W": 43.0184,
+     "min_W": 42.75,
+     "max_W": 43.36,
+     "p10_W": 42.85,
+     "p90_W": 43.17
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 282.7859899901049,
+     "mean_W": 282.32387155544825,
+     "min_W": 260.155286054662,
+     "max_W": 310.47406704982455,
+     "p10_W": 269.02559340649685,
+     "p90_W": 292.35615299312144
+    }
+   },
+   "node_W": 325.7459899901049,
+   "gpu_W": 42.96,
+   "rapl_host_W": 282.7859899901049,
+   "host_W": 282.7859899901049,
+   "max_gap_s": 0.07719612121582031
+  },
+  {
+   "window": 5,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.670553922653198,
+    "pid": 49792,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789721503.6011925,
+   "t_end": 1789721563.6013107,
+   "duration_s": 60.000118255615234,
+   "started_utc": "2026-09-18T08:51:43Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.9,
+     "mean_W": 62.12933222036728,
+     "min_W": 61.11,
+     "max_W": 64.57,
+     "p10_W": 61.51,
+     "p90_W": 63.08
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.370546656225,
+     "mean_W": 280.56263462631733,
+     "min_W": 259.48482111815935,
+     "max_W": 306.6939258479654,
+     "p10_W": 270.5935151572371,
+     "p90_W": 290.54009930925906
+    }
+   },
+   "node_W": 341.27054665622495,
+   "gpu_W": 61.9,
+   "rapl_host_W": 279.370546656225,
+   "host_W": 279.370546656225,
+   "max_gap_s": 0.05466604232788086
+  },
+  {
+   "window": 6,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16391897201538086,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789721578.7672484,
+   "t_end": 1789721638.7673185,
+   "duration_s": 60.000070095062256,
+   "started_utc": "2026-09-18T08:52:58Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.86,
+     "mean_W": 42.89253333333333,
+     "min_W": 42.66,
+     "max_W": 43.25,
+     "p10_W": 42.76,
+     "p90_W": 43.06
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 278.43071277558806,
+     "mean_W": 278.5646348520232,
+     "min_W": 259.94417787432656,
+     "max_W": 300.81552565495286,
+     "p10_W": 269.66281952200825,
+     "p90_W": 285.239424166515
+    }
+   },
+   "node_W": 321.2907127755881,
+   "gpu_W": 42.86,
+   "rapl_host_W": 278.43071277558806,
+   "host_W": 278.43071277558806,
+   "max_gap_s": 0.05452847480773926
+  },
+  {
+   "window": 7,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789721653.7687669,
+   "t_end": 1789721713.7688415,
+   "duration_s": 60.00007462501526,
+   "started_utc": "2026-09-18T08:54:13Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.67,
+     "mean_W": 42.70422370617696,
+     "min_W": 42.47,
+     "max_W": 43.16,
+     "p10_W": 42.57,
+     "p90_W": 42.86
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 281.98475922458107,
+     "mean_W": 282.5869799673958,
+     "min_W": 262.14546410428727,
+     "max_W": 306.1375168980712,
+     "p10_W": 272.6219644160622,
+     "p90_W": 292.9569940089577
+    }
+   },
+   "node_W": 324.6547592245811,
+   "gpu_W": 42.67,
+   "rapl_host_W": 281.98475922458107,
+   "host_W": 281.98475922458107,
+   "max_gap_s": 0.05401015281677246
+  },
+  {
+   "window": 8,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789721728.770417,
+   "t_end": 1789721788.770486,
+   "duration_s": 60.00006914138794,
+   "started_utc": "2026-09-18T08:55:28Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.67,
+     "mean_W": 42.673649999999995,
+     "min_W": 42.47,
+     "max_W": 42.96,
+     "p10_W": 42.57,
+     "p90_W": 42.77
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 282.8012582685936,
+     "mean_W": 282.472697432967,
+     "min_W": 259.483052756934,
+     "max_W": 307.46026134875984,
+     "p10_W": 268.1275436411412,
+     "p90_W": 294.4974761690965
+    }
+   },
+   "node_W": 325.4712582685936,
+   "gpu_W": 42.67,
+   "rapl_host_W": 282.8012582685936,
+   "host_W": 282.8012582685936,
+   "max_gap_s": 0.052646636962890625
+  },
+  {
+   "window": 9,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.240874528884888,
+    "pid": 56245,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789721811.0131462,
+   "t_end": 1789721871.0132258,
+   "duration_s": 60.00007963180542,
+   "started_utc": "2026-09-18T08:56:51Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 61.7,
+     "mean_W": 61.86986666666667,
+     "min_W": 61.2,
+     "max_W": 64.26,
+     "p10_W": 61.41,
+     "p90_W": 62.68
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.78872355030524,
+     "mean_W": 282.38137787685474,
+     "min_W": 265.7409337937266,
+     "max_W": 308.07380719203314,
+     "p10_W": 268.30109435592783,
+     "p90_W": 293.55527154762007
+    }
+   },
+   "node_W": 342.4887235503052,
+   "gpu_W": 61.7,
+   "rapl_host_W": 280.78872355030524,
+   "host_W": 280.78872355030524,
+   "max_gap_s": 0.0997476577758789
+  },
+  {
+   "window": 10,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16394615173339844,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789721886.1797469,
+   "t_end": 1789721946.1798143,
+   "duration_s": 60.000067472457886,
+   "started_utc": "2026-09-18T08:58:06Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.86,
+     "mean_W": 42.8845,
+     "min_W": 42.66,
+     "max_W": 43.25,
+     "p10_W": 42.76,
+     "p90_W": 43.06
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.4936465079629,
+     "mean_W": 278.3269893322315,
+     "min_W": 259.79099208802836,
+     "max_W": 301.29661353789555,
+     "p10_W": 267.0420685843093,
+     "p90_W": 288.41877763019374
+    }
+   },
+   "node_W": 321.35364650796294,
+   "gpu_W": 42.86,
+   "rapl_host_W": 278.4936465079629,
+   "host_W": 278.4936465079629,
+   "max_gap_s": 0.09945940971374512
+  },
+  {
+   "window": 11,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789721961.1818576,
+   "t_end": 1789722020.96695,
+   "duration_s": 59.7850923538208,
+   "started_utc": "2026-09-18T08:59:21Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.86,
+     "mean_W": 42.85126878130217,
+     "min_W": 42.65,
+     "max_W": 43.16,
+     "p10_W": 42.76,
+     "p90_W": 42.96
+    },
+    "rapl_host": {
+     "n": 597,
+     "median_W": 280.225628653835,
+     "mean_W": 282.561913516852,
+     "min_W": 259.3433099609413,
+     "max_W": 968.9617937063897,
+     "p10_W": 268.1055478319033,
+     "p90_W": 293.2515722825944
+    }
+   },
+   "node_W": 323.085628653835,
+   "gpu_W": 42.86,
+   "rapl_host_W": 280.225628653835,
+   "host_W": 280.225628653835,
+   "max_gap_s": 0.09971833229064941
+  },
+  {
+   "window": 12,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722035.969149,
+   "t_end": 1789722095.9692357,
+   "duration_s": 60.000086545944214,
+   "started_utc": "2026-09-18T09:00:35Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.76,
+     "mean_W": 42.7659,
+     "min_W": 42.57,
+     "max_W": 43.15,
+     "p10_W": 42.67,
+     "p90_W": 42.86
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.59926968579344,
+     "mean_W": 281.5265944809172,
+     "min_W": 259.2193420172367,
+     "max_W": 311.6159206125518,
+     "p10_W": 267.2605764799421,
+     "p90_W": 292.02619630906906
+    }
+   },
+   "node_W": 323.35926968579344,
+   "gpu_W": 42.76,
+   "rapl_host_W": 280.59926968579344,
+   "host_W": 280.59926968579344,
+   "max_gap_s": 0.10010361671447754
+  },
+  {
+   "window": 13,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722110.9721932,
+   "t_end": 1789722170.9722612,
+   "duration_s": 60.000067949295044,
+   "started_utc": "2026-09-18T09:01:50Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.67,
+     "mean_W": 42.69345575959933,
+     "min_W": 42.47,
+     "max_W": 43.06,
+     "p10_W": 42.57,
+     "p90_W": 42.77
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 281.7854386027286,
+     "mean_W": 281.82103560314897,
+     "min_W": 260.0997045952879,
+     "max_W": 302.9166290555008,
+     "p10_W": 272.3318565135564,
+     "p90_W": 292.07357382762217
+    }
+   },
+   "node_W": 324.45543860272863,
+   "gpu_W": 42.67,
+   "rapl_host_W": 281.7854386027286,
+   "host_W": 281.7854386027286,
+   "max_gap_s": 0.08655452728271484
+  },
+  {
+   "window": 14,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.734208583831787,
+    "pid": 64198,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789722193.7089925,
+   "t_end": 1789722253.7090752,
+   "duration_s": 60.00008273124695,
+   "started_utc": "2026-09-18T09:03:13Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.7,
+     "mean_W": 61.85527545909849,
+     "min_W": 61.11,
+     "max_W": 64.16,
+     "p10_W": 61.3,
+     "p90_W": 62.79
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.75560723904556,
+     "mean_W": 279.03116947177375,
+     "min_W": 260.73719869875833,
+     "max_W": 305.6350954983505,
+     "p10_W": 270.89709719095725,
+     "p90_W": 285.76313342594636
+    }
+   },
+   "node_W": 340.45560723904555,
+   "gpu_W": 61.7,
+   "rapl_host_W": 278.75560723904556,
+   "host_W": 278.75560723904556,
+   "max_gap_s": 0.09021997451782227
+  },
+  {
+   "window": 15,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16392970085144043,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722268.87632,
+   "t_end": 1789722328.876388,
+   "duration_s": 60.00006818771362,
+   "started_utc": "2026-09-18T09:04:28Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.86,
+     "mean_W": 42.826233333333334,
+     "min_W": 42.57,
+     "max_W": 43.17,
+     "p10_W": 42.67,
+     "p90_W": 42.96
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.98909881090106,
+     "mean_W": 279.47651110718016,
+     "min_W": 265.51048689128123,
+     "max_W": 299.803358594591,
+     "p10_W": 271.6254189657226,
+     "p90_W": 286.36861174508397
+    }
+   },
+   "node_W": 321.84909881090107,
+   "gpu_W": 42.86,
+   "rapl_host_W": 278.98909881090106,
+   "host_W": 278.98909881090106,
+   "max_gap_s": 0.09471583366394043
+  },
+  {
+   "window": 16,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722343.8791625,
+   "t_end": 1789722403.8792336,
+   "duration_s": 60.00007104873657,
+   "started_utc": "2026-09-18T09:05:43Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.67,
+     "mean_W": 42.69968280467446,
+     "min_W": 42.56,
+     "max_W": 43.06,
+     "p10_W": 42.57,
+     "p90_W": 42.86
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 279.8355731526768,
+     "mean_W": 281.9829839933578,
+     "min_W": 260.0833071726642,
+     "max_W": 318.12643163359303,
+     "p10_W": 270.69887984567214,
+     "p90_W": 292.86415029473574
+    }
+   },
+   "node_W": 322.5055731526768,
+   "gpu_W": 42.67,
+   "rapl_host_W": 279.8355731526768,
+   "host_W": 279.8355731526768,
+   "max_gap_s": 0.09514570236206055
+  },
+  {
+   "window": 17,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.785193920135498,
+    "pid": 69100,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789722426.6674132,
+   "t_end": 1789722486.66748,
+   "duration_s": 60.00006675720215,
+   "started_utc": "2026-09-18T09:07:06Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.8,
+     "mean_W": 61.87968280467446,
+     "min_W": 61.01,
+     "max_W": 63.88,
+     "p10_W": 61.5,
+     "p90_W": 62.48
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.5041016832881,
+     "mean_W": 281.9416104014016,
+     "min_W": 259.9612968711607,
+     "max_W": 303.5470665427869,
+     "p10_W": 268.81307118728336,
+     "p90_W": 293.68948384139895
+    }
+   },
+   "node_W": 342.30410168328814,
+   "gpu_W": 61.8,
+   "rapl_host_W": 280.5041016832881,
+   "host_W": 280.5041016832881,
+   "max_gap_s": 0.08780622482299805
+  },
+  {
+   "window": 18,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16396236419677734,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722501.8346295,
+   "t_end": 1789722561.8347006,
+   "duration_s": 60.00007104873657,
+   "started_utc": "2026-09-18T09:08:21Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.96,
+     "mean_W": 43.001133333333335,
+     "min_W": 42.76,
+     "max_W": 43.36,
+     "p10_W": 42.86,
+     "p90_W": 43.16
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.4384415456841,
+     "mean_W": 281.1463421097775,
+     "min_W": 261.51675429656353,
+     "max_W": 301.91928641093307,
+     "p10_W": 268.215008210426,
+     "p90_W": 293.9468887868462
+    }
+   },
+   "node_W": 322.3984415456841,
+   "gpu_W": 42.96,
+   "rapl_host_W": 279.4384415456841,
+   "host_W": 279.4384415456841,
+   "max_gap_s": 0.09010839462280273
+  },
+  {
+   "window": 19,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722576.837998,
+   "t_end": 1789722636.8380694,
+   "duration_s": 60.00007152557373,
+   "started_utc": "2026-09-18T09:09:36Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.86,
+     "mean_W": 42.84158597662771,
+     "min_W": 42.65,
+     "max_W": 43.25,
+     "p10_W": 42.76,
+     "p90_W": 42.96
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 278.7375277566435,
+     "mean_W": 278.77822066764236,
+     "min_W": 258.6723462936279,
+     "max_W": 301.2589752398561,
+     "p10_W": 267.50350502116953,
+     "p90_W": 288.73616198151547
+    }
+   },
+   "node_W": 321.5975277566435,
+   "gpu_W": 42.86,
+   "rapl_host_W": 278.7375277566435,
+   "host_W": 278.7375277566435,
+   "max_gap_s": 0.09162616729736328
+  },
+  {
+   "window": 20,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722651.8424034,
+   "t_end": 1789722711.8424854,
+   "duration_s": 60.00008201599121,
+   "started_utc": "2026-09-18T09:10:51Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.76,
+     "mean_W": 42.74035,
+     "min_W": 42.56,
+     "max_W": 43.06,
+     "p10_W": 42.66,
+     "p90_W": 42.86
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 281.9166701984691,
+     "mean_W": 282.7059506231945,
+     "min_W": 265.3638412190592,
+     "max_W": 306.86154561883956,
+     "p10_W": 269.2077416881874,
+     "p90_W": 294.1773853544678
+    }
+   },
+   "node_W": 324.6766701984691,
+   "gpu_W": 42.76,
+   "rapl_host_W": 281.9166701984691,
+   "host_W": 281.9166701984691,
+   "max_gap_s": 0.09783673286437988
+  },
+  {
+   "window": 21,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.77925181388855,
+    "pid": 75548,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789722734.6260536,
+   "t_end": 1789722794.626121,
+   "duration_s": 60.000067472457886,
+   "started_utc": "2026-09-18T09:12:14Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 61.7,
+     "mean_W": 61.9578,
+     "min_W": 61.11,
+     "max_W": 63.97,
+     "p10_W": 61.41,
+     "p90_W": 62.98
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 284.46338147035453,
+     "mean_W": 283.3156098274614,
+     "min_W": 260.0051327250017,
+     "max_W": 305.1542952019422,
+     "p10_W": 268.984936868293,
+     "p90_W": 294.1064343496786
+    }
+   },
+   "node_W": 346.1633814703545,
+   "gpu_W": 61.7,
+   "rapl_host_W": 284.46338147035453,
+   "host_W": 284.46338147035453,
+   "max_gap_s": 0.099945068359375
+  },
+  {
+   "window": 22,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 75548
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789722809.6298125,
+   "t_end": 1789722869.62988,
+   "duration_s": 60.000067472457886,
+   "started_utc": "2026-09-18T09:13:29Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 62.0,
+     "mean_W": 62.17529215358932,
+     "min_W": 61.4,
+     "max_W": 64.18,
+     "p10_W": 61.61,
+     "p90_W": 63.18
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.91027053951905,
+     "mean_W": 281.62699680557387,
+     "min_W": 261.32570781264906,
+     "max_W": 306.51280961821374,
+     "p10_W": 271.09537578444423,
+     "p90_W": 293.5605468621109
+    }
+   },
+   "node_W": 341.91027053951905,
+   "gpu_W": 62.0,
+   "rapl_host_W": 279.91027053951905,
+   "host_W": 279.91027053951905,
+   "max_gap_s": 0.09993314743041992
+  },
+  {
+   "window": 23,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 75548
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789722884.6345363,
+   "t_end": 1789722944.634618,
+   "duration_s": 60.00008177757263,
+   "started_utc": "2026-09-18T09:14:44Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.09,
+     "mean_W": 62.23596666666667,
+     "min_W": 61.5,
+     "max_W": 64.76,
+     "p10_W": 61.7,
+     "p90_W": 63.18
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.6687593735463,
+     "mean_W": 278.85220765767747,
+     "min_W": 260.7768123053696,
+     "max_W": 301.43750261561627,
+     "p10_W": 268.22558638857583,
+     "p90_W": 286.14451859226943
+    }
+   },
+   "node_W": 340.75875937354635,
+   "gpu_W": 62.09,
+   "rapl_host_W": 278.6687593735463,
+   "host_W": 278.6687593735463,
+   "max_gap_s": 0.09996843338012695
+  },
+  {
+   "window": 24,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16397356986999512,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789722959.8035576,
+   "t_end": 1789723019.803627,
+   "duration_s": 60.00006937980652,
+   "started_utc": "2026-09-18T09:15:59Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.95,
+     "mean_W": 42.924691151919866,
+     "min_W": 42.67,
+     "max_W": 43.36,
+     "p10_W": 42.76,
+     "p90_W": 43.14
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 279.45301297711444,
+     "mean_W": 281.7429794586359,
+     "min_W": 260.8609316038038,
+     "max_W": 305.7088349485411,
+     "p10_W": 274.9708833243901,
+     "p90_W": 292.57582070417925
+    }
+   },
+   "node_W": 322.40301297711443,
+   "gpu_W": 42.95,
+   "rapl_host_W": 279.45301297711444,
+   "host_W": 279.45301297711444,
+   "max_gap_s": 0.09995126724243164
+  },
+  {
+   "window": 25,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.727830648422241,
+    "pid": 81962,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723042.5357087,
+   "t_end": 1789723102.5357802,
+   "duration_s": 60.00007152557373,
+   "started_utc": "2026-09-18T09:17:22Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.0,
+     "mean_W": 62.09086666666666,
+     "min_W": 61.11,
+     "max_W": 64.45,
+     "p10_W": 61.51,
+     "p90_W": 63.08
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.33950303025296,
+     "mean_W": 282.352582697326,
+     "min_W": 265.5777176053986,
+     "max_W": 307.1223654124918,
+     "p10_W": 271.3711759944914,
+     "p90_W": 294.0465927017567
+    }
+   },
+   "node_W": 342.33950303025296,
+   "gpu_W": 62.0,
+   "rapl_host_W": 280.33950303025296,
+   "host_W": 280.33950303025296,
+   "max_gap_s": 0.09995532035827637
+  },
+  {
+   "window": 26,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 81962
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723117.5401578,
+   "t_end": 1789723177.5402284,
+   "duration_s": 60.000070571899414,
+   "started_utc": "2026-09-18T09:18:37Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 62.19,
+     "mean_W": 62.41642737896495,
+     "min_W": 61.7,
+     "max_W": 64.27,
+     "p10_W": 61.9,
+     "p90_W": 63.37
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 281.45874665993114,
+     "mean_W": 282.74957783678684,
+     "min_W": 260.63047321209234,
+     "max_W": 307.89541982333225,
+     "p10_W": 268.239028044385,
+     "p90_W": 294.4794318256838
+    }
+   },
+   "node_W": 343.64874665993113,
+   "gpu_W": 62.19,
+   "rapl_host_W": 281.45874665993114,
+   "host_W": 281.45874665993114,
+   "max_gap_s": 0.09997224807739258
+  },
+  {
+   "window": 27,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 81962
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723192.5448,
+   "t_end": 1789723252.5448675,
+   "duration_s": 60.000067472457886,
+   "started_utc": "2026-09-18T09:19:52Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 62.19,
+     "mean_W": 62.327545909849746,
+     "min_W": 61.61,
+     "max_W": 64.57,
+     "p10_W": 61.8,
+     "p90_W": 63.08
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 278.5101667922539,
+     "mean_W": 278.33449638904244,
+     "min_W": 261.21670250869136,
+     "max_W": 311.8684166123658,
+     "p10_W": 267.587354632901,
+     "p90_W": 286.96901331442405
+    }
+   },
+   "node_W": 340.7001667922539,
+   "gpu_W": 62.19,
+   "rapl_host_W": 278.5101667922539,
+   "host_W": 278.5101667922539,
+   "max_gap_s": 0.09995555877685547
+  },
+  {
+   "window": 28,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 81962
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723267.549512,
+   "t_end": 1789723327.549592,
+   "duration_s": 60.00008010864258,
+   "started_utc": "2026-09-18T09:21:07Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.09,
+     "mean_W": 62.23425,
+     "min_W": 61.51,
+     "max_W": 64.25,
+     "p10_W": 61.7,
+     "p90_W": 63.08
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.2359905031868,
+     "mean_W": 280.6896840087268,
+     "min_W": 264.2209350913553,
+     "max_W": 307.559185899671,
+     "p10_W": 268.00104726352185,
+     "p90_W": 292.3678328238885
+    }
+   },
+   "node_W": 341.32599050318686,
+   "gpu_W": 62.09,
+   "rapl_host_W": 279.2359905031868,
+   "host_W": 279.2359905031868,
+   "max_gap_s": 0.09994864463806152
+  },
+  {
+   "window": 29,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 81962
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723342.5555124,
+   "t_end": 1789723402.555595,
+   "duration_s": 60.00008249282837,
+   "started_utc": "2026-09-18T09:22:22Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 62.09,
+     "mean_W": 62.18948247078464,
+     "min_W": 61.51,
+     "max_W": 64.18,
+     "p10_W": 61.7,
+     "p90_W": 62.98
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 280.689191738588,
+     "mean_W": 281.50797624574875,
+     "min_W": 260.23265786889505,
+     "max_W": 303.75810388097256,
+     "p10_W": 267.8767684313836,
+     "p90_W": 292.5763414754549
+    }
+   },
+   "node_W": 342.779191738588,
+   "gpu_W": 62.09,
+   "rapl_host_W": 280.689191738588,
+   "host_W": 280.689191738588,
+   "max_gap_s": 0.09995484352111816
+  },
+  {
+   "window": 30,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 81962
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723417.5615766,
+   "t_end": 1789723477.5616446,
+   "duration_s": 60.000067949295044,
+   "started_utc": "2026-09-18T09:23:37Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.0,
+     "mean_W": 62.16858333333334,
+     "min_W": 61.4,
+     "max_W": 64.37,
+     "p10_W": 61.7,
+     "p90_W": 62.98
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 282.6448848430381,
+     "mean_W": 282.19465748311035,
+     "min_W": 260.99331701968407,
+     "max_W": 301.7660352299625,
+     "p10_W": 270.55716315322957,
+     "p90_W": 291.79286744122993
+    }
+   },
+   "node_W": 344.6448848430381,
+   "gpu_W": 62.0,
+   "rapl_host_W": 282.6448848430381,
+   "host_W": 282.6448848430381,
+   "max_gap_s": 0.09995150566101074
+  },
+  {
+   "window": 31,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.163970947265625,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789723492.7307522,
+   "t_end": 1789723552.7308078,
+   "duration_s": 60.00005555152893,
+   "started_utc": "2026-09-18T09:24:52Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.86,
+     "mean_W": 42.89136894824708,
+     "min_W": 42.65,
+     "max_W": 43.35,
+     "p10_W": 42.76,
+     "p90_W": 43.06
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 278.5799776784014,
+     "mean_W": 278.9558492794694,
+     "min_W": 264.7451300705187,
+     "max_W": 299.0077834969895,
+     "p10_W": 267.727155683363,
+     "p90_W": 287.4540425174465
+    }
+   },
+   "node_W": 321.4399776784014,
+   "gpu_W": 42.86,
+   "rapl_host_W": 278.5799776784014,
+   "host_W": 278.5799776784014,
+   "max_gap_s": 0.09995913505554199
+  },
+  {
+   "window": 32,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.786527633666992,
+    "pid": 92980,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723575.5225606,
+   "t_end": 1789723635.522629,
+   "duration_s": 60.0000684261322,
+   "started_utc": "2026-09-18T09:26:15Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 61.7,
+     "mean_W": 61.83521666666666,
+     "min_W": 61.01,
+     "max_W": 63.58,
+     "p10_W": 61.4,
+     "p90_W": 62.48
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.5799946557338,
+     "mean_W": 279.04541537998114,
+     "min_W": 265.436701891443,
+     "max_W": 298.69336114398453,
+     "p10_W": 271.4912620831018,
+     "p90_W": 285.27493598629405
+    }
+   },
+   "node_W": 340.2799946557338,
+   "gpu_W": 61.7,
+   "rapl_host_W": 278.5799946557338,
+   "host_W": 278.5799946557338,
+   "max_gap_s": 0.06530332565307617
+  },
+  {
+   "window": 33,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 92980
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723650.52803,
+   "t_end": 1789723710.5281155,
+   "duration_s": 60.0000855922699,
+   "started_utc": "2026-09-18T09:27:30Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 62.09,
+     "mean_W": 62.25602671118531,
+     "min_W": 61.4,
+     "max_W": 64.47,
+     "p10_W": 61.61,
+     "p90_W": 63.28
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 280.4920924375228,
+     "mean_W": 282.1745644052546,
+     "min_W": 263.83955907010613,
+     "max_W": 305.52873455984445,
+     "p10_W": 273.42533087115754,
+     "p90_W": 292.1408382917009
+    }
+   },
+   "node_W": 342.58209243752276,
+   "gpu_W": 62.09,
+   "rapl_host_W": 280.4920924375228,
+   "host_W": 280.4920924375228,
+   "max_gap_s": 0.0653238296508789
+  },
+  {
+   "window": 34,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 92980
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723725.5363243,
+   "t_end": 1789723785.5363874,
+   "duration_s": 60.00006318092346,
+   "started_utc": "2026-09-18T09:28:45Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.29,
+     "mean_W": 62.435900000000004,
+     "min_W": 61.61,
+     "max_W": 64.84,
+     "p10_W": 61.9,
+     "p90_W": 63.27
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.9572860521863,
+     "mean_W": 282.48278484542743,
+     "min_W": 264.28416629994683,
+     "max_W": 305.52881576074793,
+     "p10_W": 273.15722114194756,
+     "p90_W": 292.68333817938543
+    }
+   },
+   "node_W": 343.2472860521863,
+   "gpu_W": 62.29,
+   "rapl_host_W": 280.9572860521863,
+   "host_W": 280.9572860521863,
+   "max_gap_s": 0.06458497047424316
+  },
+  {
+   "window": 35,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 92980
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723800.5419614,
+   "t_end": 1789723860.542028,
+   "duration_s": 60.00006651878357,
+   "started_utc": "2026-09-18T09:30:00Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.09,
+     "mean_W": 62.287299999999995,
+     "min_W": 61.5,
+     "max_W": 64.76,
+     "p10_W": 61.8,
+     "p90_W": 63.08
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 278.99339993695986,
+     "mean_W": 279.6291388170416,
+     "min_W": 260.59507221228006,
+     "max_W": 303.40129684342145,
+     "p10_W": 267.8169948729064,
+     "p90_W": 290.40191596446954
+    }
+   },
+   "node_W": 341.08339993695984,
+   "gpu_W": 62.09,
+   "rapl_host_W": 278.99339993695986,
+   "host_W": 278.99339993695986,
+   "max_gap_s": 0.06416201591491699
+  },
+  {
+   "window": 36,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16399049758911133,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789723875.7118685,
+   "t_end": 1789723935.7119389,
+   "duration_s": 60.000070333480835,
+   "started_utc": "2026-09-18T09:31:15Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.96,
+     "mean_W": 42.907666666666664,
+     "min_W": 42.57,
+     "max_W": 43.46,
+     "p10_W": 42.67,
+     "p90_W": 43.06
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.38470851406913,
+     "mean_W": 278.8649675292627,
+     "min_W": 262.0060728045045,
+     "max_W": 309.7486419465878,
+     "p10_W": 267.82416811361253,
+     "p90_W": 288.89586915035073
+    }
+   },
+   "node_W": 321.3447085140691,
+   "gpu_W": 42.96,
+   "rapl_host_W": 278.38470851406913,
+   "host_W": 278.38470851406913,
+   "max_gap_s": 0.06447172164916992
+  },
+  {
+   "window": 37,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.79651141166687,
+    "pid": 100940,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789723958.514369,
+   "t_end": 1789724018.514455,
+   "duration_s": 60.000086069107056,
+   "started_utc": "2026-09-18T09:32:38Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.8,
+     "mean_W": 61.94452420701168,
+     "min_W": 61.3,
+     "max_W": 64.08,
+     "p10_W": 61.41,
+     "p90_W": 62.88
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.42280608384874,
+     "mean_W": 281.0395275690651,
+     "min_W": 258.5564600455688,
+     "max_W": 301.68278345371937,
+     "p10_W": 267.5072472224245,
+     "p90_W": 292.67916271531095
+    }
+   },
+   "node_W": 342.22280608384875,
+   "gpu_W": 61.8,
+   "rapl_host_W": 280.42280608384874,
+   "host_W": 280.42280608384874,
+   "max_gap_s": 0.06575703620910645
+  },
+  {
+   "window": 38,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 100940
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724033.5221465,
+   "t_end": 1789724093.5222137,
+   "duration_s": 60.00006723403931,
+   "started_utc": "2026-09-18T09:33:53Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 61.9,
+     "mean_W": 62.02741666666666,
+     "min_W": 61.3,
+     "max_W": 63.97,
+     "p10_W": 61.51,
+     "p90_W": 62.69
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 282.6134970378056,
+     "mean_W": 282.6864972456326,
+     "min_W": 261.61262474790726,
+     "max_W": 304.06833724464565,
+     "p10_W": 270.00592891151786,
+     "p90_W": 292.71167757356955
+    }
+   },
+   "node_W": 344.51349703780556,
+   "gpu_W": 61.9,
+   "rapl_host_W": 282.6134970378056,
+   "host_W": 282.6134970378056,
+   "max_gap_s": 0.0696110725402832
+  },
+  {
+   "window": 39,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 100940
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724108.5283797,
+   "t_end": 1789724168.5284457,
+   "duration_s": 60.00006604194641,
+   "started_utc": "2026-09-18T09:35:08Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.94,
+     "mean_W": 62.065876460767946,
+     "min_W": 61.3,
+     "max_W": 64.07,
+     "p10_W": 61.51,
+     "p90_W": 62.79
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 279.4281639881812,
+     "mean_W": 280.4355334815209,
+     "min_W": 260.0668064084027,
+     "max_W": 303.0417271981357,
+     "p10_W": 268.58028946534154,
+     "p90_W": 290.2543814095855
+    }
+   },
+   "node_W": 341.3681639881812,
+   "gpu_W": 61.94,
+   "rapl_host_W": 279.4281639881812,
+   "host_W": 279.4281639881812,
+   "max_gap_s": 0.06946635246276855
+  },
+  {
+   "window": 40,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 100940
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724183.5356295,
+   "t_end": 1789724243.535698,
+   "duration_s": 60.0000684261322,
+   "started_utc": "2026-09-18T09:36:23Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.9,
+     "mean_W": 62.08751252086811,
+     "min_W": 61.41,
+     "max_W": 64.47,
+     "p10_W": 61.61,
+     "p90_W": 62.79
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.96730911730276,
+     "mean_W": 279.09009562422926,
+     "min_W": 260.1826268752505,
+     "max_W": 296.2059884939648,
+     "p10_W": 268.397077740614,
+     "p90_W": 287.5094290236566
+    }
+   },
+   "node_W": 340.86730911730274,
+   "gpu_W": 61.9,
+   "rapl_host_W": 278.96730911730276,
+   "host_W": 278.96730911730276,
+   "max_gap_s": 0.0701143741607666
+  },
+  {
+   "window": 41,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 100940
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724258.5439212,
+   "t_end": 1789724318.5439878,
+   "duration_s": 60.00006651878357,
+   "started_utc": "2026-09-18T09:37:38Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.19,
+     "mean_W": 62.300149999999995,
+     "min_W": 61.61,
+     "max_W": 64.47,
+     "p10_W": 61.8,
+     "p90_W": 62.98
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.977258897171,
+     "mean_W": 282.2760259984195,
+     "min_W": 260.8073027111581,
+     "max_W": 306.0578635021789,
+     "p10_W": 273.5780585433508,
+     "p90_W": 292.8277912315826
+    }
+   },
+   "node_W": 343.167258897171,
+   "gpu_W": 62.19,
+   "rapl_host_W": 280.977258897171,
+   "host_W": 280.977258897171,
+   "max_gap_s": 0.07031488418579102
+  },
+  {
+   "window": 42,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 100940
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724333.5505767,
+   "t_end": 1789724393.5506601,
+   "duration_s": 60.000083446502686,
+   "started_utc": "2026-09-18T09:38:53Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 62.19,
+     "mean_W": 62.3791652754591,
+     "min_W": 61.69,
+     "max_W": 64.57,
+     "p10_W": 61.9,
+     "p90_W": 63.18
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 280.57282163954176,
+     "mean_W": 281.8594389027767,
+     "min_W": 259.6196671198618,
+     "max_W": 300.8084168577269,
+     "p10_W": 272.6144488560189,
+     "p90_W": 291.32056267605157
+    }
+   },
+   "node_W": 342.76282163954176,
+   "gpu_W": 62.19,
+   "rapl_host_W": 280.57282163954176,
+   "host_W": 280.57282163954176,
+   "max_gap_s": 0.07047200202941895
+  },
+  {
+   "window": 43,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.1639559268951416,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789724408.7232075,
+   "t_end": 1789724468.7232773,
+   "duration_s": 60.00006985664368,
+   "started_utc": "2026-09-18T09:40:08Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.96,
+     "mean_W": 42.93762938230384,
+     "min_W": 42.66,
+     "max_W": 43.46,
+     "p10_W": 42.76,
+     "p90_W": 43.15
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 280.00534668935114,
+     "mean_W": 281.16007386795036,
+     "min_W": 261.0958212664311,
+     "max_W": 301.59128466663964,
+     "p10_W": 268.76927928262785,
+     "p90_W": 292.1863888583104
+    }
+   },
+   "node_W": 322.9653466893511,
+   "gpu_W": 42.96,
+   "rapl_host_W": 280.00534668935114,
+   "host_W": 280.00534668935114,
+   "max_gap_s": 0.0749819278717041
+  },
+  {
+   "window": 44,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789724483.7303002,
+   "t_end": 1789724543.7303696,
+   "duration_s": 60.00006937980652,
+   "started_utc": "2026-09-18T09:41:23Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.67,
+     "mean_W": 42.68582637729549,
+     "min_W": 42.47,
+     "max_W": 43.05,
+     "p10_W": 42.57,
+     "p90_W": 42.85
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.7532447358393,
+     "mean_W": 278.8774421315365,
+     "min_W": 260.8627485729481,
+     "max_W": 316.4866922071399,
+     "p10_W": 268.0271080313478,
+     "p90_W": 287.88526792944134
+    }
+   },
+   "node_W": 321.4232447358393,
+   "gpu_W": 42.67,
+   "rapl_host_W": 278.7532447358393,
+   "host_W": 278.7532447358393,
+   "max_gap_s": 0.07474660873413086
+  },
+  {
+   "window": 45,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789724558.7373366,
+   "t_end": 1789724618.7374072,
+   "duration_s": 60.000070571899414,
+   "started_utc": "2026-09-18T09:42:38Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.57,
+     "mean_W": 42.60973333333333,
+     "min_W": 42.46,
+     "max_W": 42.96,
+     "p10_W": 42.56,
+     "p90_W": 42.76
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.7479112874626,
+     "mean_W": 282.25711096423305,
+     "min_W": 259.71842500819196,
+     "max_W": 310.444869696862,
+     "p10_W": 269.6940210096397,
+     "p90_W": 293.9753738648878
+    }
+   },
+   "node_W": 323.3179112874626,
+   "gpu_W": 42.57,
+   "rapl_host_W": 280.7479112874626,
+   "host_W": 280.7479112874626,
+   "max_gap_s": 0.07337284088134766
+  },
+  {
+   "window": 46,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789724633.7445464,
+   "t_end": 1789724693.7446284,
+   "duration_s": 60.00008201599121,
+   "started_utc": "2026-09-18T09:43:53Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.57,
+     "mean_W": 42.57904841402337,
+     "min_W": 42.36,
+     "max_W": 42.96,
+     "p10_W": 42.47,
+     "p90_W": 42.67
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 281.86194794666466,
+     "mean_W": 282.2767911400828,
+     "min_W": 260.39550885190215,
+     "max_W": 301.8742339941197,
+     "p10_W": 267.9646828881402,
+     "p90_W": 294.1200403689258
+    }
+   },
+   "node_W": 324.43194794666465,
+   "gpu_W": 42.57,
+   "rapl_host_W": 281.86194794666466,
+   "host_W": 281.86194794666466,
+   "max_gap_s": 0.07321906089782715
+  },
+  {
+   "window": 47,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.82525110244751,
+    "pid": 116551,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724716.5789413,
+   "t_end": 1789724776.579021,
+   "duration_s": 60.00007963180542,
+   "started_utc": "2026-09-18T09:45:16Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.7,
+     "mean_W": 61.86998330550919,
+     "min_W": 61.01,
+     "max_W": 64.16,
+     "p10_W": 61.2,
+     "p90_W": 62.88
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 281.21299150852866,
+     "mean_W": 282.03509740062253,
+     "min_W": 261.2598761357225,
+     "max_W": 304.37463142956256,
+     "p10_W": 269.7255475176821,
+     "p90_W": 292.5595221012292
+    }
+   },
+   "node_W": 342.91299150852865,
+   "gpu_W": 61.7,
+   "rapl_host_W": 281.21299150852866,
+   "host_W": 281.21299150852866,
+   "max_gap_s": 0.08571529388427734
+  },
+  {
+   "window": 48,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 116551
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724791.5878434,
+   "t_end": 1789724851.587913,
+   "duration_s": 60.0000696182251,
+   "started_utc": "2026-09-18T09:46:31Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.0,
+     "mean_W": 62.18435,
+     "min_W": 61.41,
+     "max_W": 64.45,
+     "p10_W": 61.61,
+     "p90_W": 63.18
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.6061161318495,
+     "mean_W": 278.37350454460045,
+     "min_W": 260.07662120498395,
+     "max_W": 309.98337656774845,
+     "p10_W": 267.8763313971245,
+     "p90_W": 286.8037344760017
+    }
+   },
+   "node_W": 340.6061161318495,
+   "gpu_W": 62.0,
+   "rapl_host_W": 278.6061161318495,
+   "host_W": 278.6061161318495,
+   "max_gap_s": 0.09273123741149902
+  },
+  {
+   "window": 49,
+   "phase": "on",
+   "worker": {
+    "action": "already_running",
+    "started_s": 0.0,
+    "pid": 116551
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789724866.595484,
+   "t_end": 1789724926.5955687,
+   "duration_s": 60.00008463859558,
+   "started_utc": "2026-09-18T09:47:46Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 62.19,
+     "mean_W": 62.32896494156929,
+     "min_W": 61.61,
+     "max_W": 64.35,
+     "p10_W": 61.8,
+     "p90_W": 63.08
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.8132743796259,
+     "mean_W": 281.31652319019724,
+     "min_W": 261.04930754307225,
+     "max_W": 304.33023693924514,
+     "p10_W": 273.3071958660831,
+     "p90_W": 289.9953667537639
+    }
+   },
+   "node_W": 342.0032743796259,
+   "gpu_W": 62.19,
+   "rapl_host_W": 279.8132743796259,
+   "host_W": 279.8132743796259,
+   "max_gap_s": 0.09539604187011719
+  },
+  {
+   "window": 50,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16398143768310547,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789724941.7715116,
+   "t_end": 1789725001.771582,
+   "duration_s": 60.000070333480835,
+   "started_utc": "2026-09-18T09:49:01Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.96,
+     "mean_W": 42.98105,
+     "min_W": 42.66,
+     "max_W": 43.36,
+     "p10_W": 42.76,
+     "p90_W": 43.16
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 281.1113762812041,
+     "mean_W": 282.19740530180616,
+     "min_W": 262.31700786923307,
+     "max_W": 311.79578038897574,
+     "p10_W": 275.42823786004357,
+     "p90_W": 290.8686172493561
+    }
+   },
+   "node_W": 324.0713762812041,
+   "gpu_W": 42.96,
+   "rapl_host_W": 281.1113762812041,
+   "host_W": 281.1113762812041,
+   "max_gap_s": 0.09728622436523438
+  },
+  {
+   "window": 51,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.88347315788269,
+    "pid": 122965,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789725024.6629448,
+   "t_end": 1789725084.663025,
+   "duration_s": 60.00008010864258,
+   "started_utc": "2026-09-18T09:50:24Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 61.9,
+     "mean_W": 62.0286143572621,
+     "min_W": 61.3,
+     "max_W": 64.47,
+     "p10_W": 61.51,
+     "p90_W": 62.98
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 281.28939375956503,
+     "mean_W": 282.41062804446796,
+     "min_W": 261.832220874093,
+     "max_W": 305.9530476579714,
+     "p10_W": 273.41127542187775,
+     "p90_W": 292.36947701616344
+    }
+   },
+   "node_W": 343.189393759565,
+   "gpu_W": 61.9,
+   "rapl_host_W": 281.28939375956503,
+   "host_W": 281.28939375956503,
+   "max_gap_s": 0.0860755443572998
+  },
+  {
+   "window": 52,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.16399145126342773,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725099.8370056,
+   "t_end": 1789725159.8370748,
+   "duration_s": 60.00006914138794,
+   "started_utc": "2026-09-18T09:51:39Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.86,
+     "mean_W": 42.86370617696161,
+     "min_W": 42.57,
+     "max_W": 43.36,
+     "p10_W": 42.67,
+     "p90_W": 43.06
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.6821390691672,
+     "mean_W": 278.7121357403193,
+     "min_W": 260.7884155386907,
+     "max_W": 303.67999522539634,
+     "p10_W": 267.8313982694609,
+     "p90_W": 286.81055301355457
+    }
+   },
+   "node_W": 321.5421390691672,
+   "gpu_W": 42.86,
+   "rapl_host_W": 278.6821390691672,
+   "host_W": 278.6821390691672,
+   "max_gap_s": 0.08787345886230469
+  },
+  {
+   "window": 53,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725174.845311,
+   "t_end": 1789725234.8453777,
+   "duration_s": 60.00006675720215,
+   "started_utc": "2026-09-18T09:52:54Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.67,
+     "mean_W": 42.677533333333336,
+     "min_W": 42.48,
+     "max_W": 42.96,
+     "p10_W": 42.57,
+     "p90_W": 42.77
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 279.12283697821664,
+     "mean_W": 280.33642724655374,
+     "min_W": 259.7952219403127,
+     "max_W": 305.08433354169597,
+     "p10_W": 268.5906455078317,
+     "p90_W": 292.18302277572883
+    }
+   },
+   "node_W": 321.79283697821666,
+   "gpu_W": 42.67,
+   "rapl_host_W": 279.12283697821664,
+   "host_W": 279.12283697821664,
+   "max_gap_s": 0.08468413352966309
+  },
+  {
+   "window": 54,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725249.853674,
+   "t_end": 1789725309.853742,
+   "duration_s": 60.000067949295044,
+   "started_utc": "2026-09-18T09:54:09Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.67,
+     "mean_W": 42.65293333333334,
+     "min_W": 42.46,
+     "max_W": 42.96,
+     "p10_W": 42.57,
+     "p90_W": 42.76
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.8963129981965,
+     "mean_W": 281.4944738315076,
+     "min_W": 259.57142092321766,
+     "max_W": 304.62352864591423,
+     "p10_W": 268.26037601460195,
+     "p90_W": 293.89211710832143
+    }
+   },
+   "node_W": 322.5663129981965,
+   "gpu_W": 42.67,
+   "rapl_host_W": 279.8963129981965,
+   "host_W": 279.8963129981965,
+   "max_gap_s": 0.0869293212890625
+  },
+  {
+   "window": 55,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725324.8621488,
+   "t_end": 1789725384.8622172,
+   "duration_s": 60.0000684261322,
+   "started_utc": "2026-09-18T09:55:24Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.67,
+     "mean_W": 42.67567612687813,
+     "min_W": 42.46,
+     "max_W": 43.05,
+     "p10_W": 42.57,
+     "p90_W": 42.85
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 283.6357130735441,
+     "mean_W": 282.9665750647394,
+     "min_W": 260.9580718076194,
+     "max_W": 307.52689013403096,
+     "p10_W": 269.5318386570249,
+     "p90_W": 293.46127633316576
+    }
+   },
+   "node_W": 326.3057130735441,
+   "gpu_W": 42.67,
+   "rapl_host_W": 283.6357130735441,
+   "host_W": 283.6357130735441,
+   "max_gap_s": 0.08910584449768066
+  },
+  {
+   "window": 56,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725399.87084,
+   "t_end": 1789725459.8709197,
+   "duration_s": 60.00007963180542,
+   "started_utc": "2026-09-18T09:56:39Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.76,
+     "mean_W": 42.7537,
+     "min_W": 42.56,
+     "max_W": 43.06,
+     "p10_W": 42.67,
+     "p90_W": 42.86
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 278.81989606612467,
+     "mean_W": 278.4946153090692,
+     "min_W": 261.20497880472743,
+     "max_W": 298.9078364794282,
+     "p10_W": 267.6180709831415,
+     "p90_W": 286.28681863661103
+    }
+   },
+   "node_W": 321.57989606612466,
+   "gpu_W": 42.76,
+   "rapl_host_W": 278.81989606612467,
+   "host_W": 278.81989606612467,
+   "max_gap_s": 0.09133386611938477
+  },
+  {
+   "window": 57,
+   "phase": "on",
+   "worker": {
+    "action": "started",
+    "started_s": 7.832888126373291,
+    "pid": 132493,
+    "worker": {
+     "mode": "model",
+     "model_loaded": true,
+     "fallback_reason": null,
+     "torch": "2.8.0+cu128"
+    }
+   },
+   "worker_alive_at_measure": true,
+   "t_start": 1789725482.714673,
+   "t_end": 1789725542.7147412,
+   "duration_s": 60.00006818771362,
+   "started_utc": "2026-09-18T09:58:02Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 62.09,
+     "mean_W": 62.188849999999995,
+     "min_W": 61.4,
+     "max_W": 64.07,
+     "p10_W": 61.7,
+     "p90_W": 62.98
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 279.2016985892685,
+     "mean_W": 279.24822882264755,
+     "min_W": 261.20203534399093,
+     "max_W": 303.3176463512037,
+     "p10_W": 268.0823160476186,
+     "p90_W": 287.34146055045454
+    }
+   },
+   "node_W": 341.29169858926855,
+   "gpu_W": 62.09,
+   "rapl_host_W": 279.2016985892685,
+   "host_W": 279.2016985892685,
+   "max_gap_s": 0.09546685218811035
+  },
+  {
+   "window": 58,
+   "phase": "gated",
+   "worker": {
+    "action": "stopped",
+    "exit_s": 0.1645350456237793,
+    "forced_kill": false
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725557.888152,
+   "t_end": 1789725617.8544655,
+   "duration_s": 59.96631360054016,
+   "started_utc": "2026-09-18T09:59:17Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.96,
+     "mean_W": 42.95975,
+     "min_W": 42.67,
+     "max_W": 43.36,
+     "p10_W": 42.76,
+     "p90_W": 43.15
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 281.51504019153913,
+     "mean_W": 282.53695430515705,
+     "min_W": 260.0057325655248,
+     "max_W": 430.0520580315269,
+     "p10_W": 273.6516935289742,
+     "p90_W": 292.50280369212
+    }
+   },
+   "node_W": 324.4750401915391,
+   "gpu_W": 42.96,
+   "rapl_host_W": 281.51504019153913,
+   "host_W": 281.51504019153913,
+   "max_gap_s": 0.0958709716796875
+  },
+  {
+   "window": 59,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725632.8636403,
+   "t_end": 1789725692.8637128,
+   "duration_s": 60.00007247924805,
+   "started_utc": "2026-09-18T10:00:32Z",
+   "meters": {
+    "gpu": {
+     "n": 599,
+     "median_W": 42.76,
+     "mean_W": 42.744140233722874,
+     "min_W": 42.56,
+     "max_W": 43.06,
+     "p10_W": 42.66,
+     "p90_W": 42.86
+    },
+    "rapl_host": {
+     "n": 600,
+     "median_W": 280.601416252466,
+     "mean_W": 282.5977600858525,
+     "min_W": 265.6881098328306,
+     "max_W": 301.80262952681875,
+     "p10_W": 276.014979847292,
+     "p90_W": 292.2387839977128
+    }
+   },
+   "node_W": 323.361416252466,
+   "gpu_W": 42.76,
+   "rapl_host_W": 280.601416252466,
+   "host_W": 280.601416252466,
+   "max_gap_s": 0.06318545341491699
+  },
+  {
+   "window": 60,
+   "phase": "gated",
+   "worker": {
+    "action": "already_stopped",
+    "exit_s": 0.0
+   },
+   "sleep": {
+    "requested_s": 0.0,
+    "actual_s": 0.0,
+    "used": false,
+    "effective": false,
+    "cmd": null,
+    "error": null,
+    "note": "未开启 --allow-host-sleep：主机照常运行"
+   },
+   "worker_alive_at_measure": false,
+   "t_start": 1789725707.8752978,
+   "t_end": 1789725767.8753934,
+   "duration_s": 60.00009560585022,
+   "started_utc": "2026-09-18T10:01:47Z",
+   "meters": {
+    "gpu": {
+     "n": 600,
+     "median_W": 42.67,
+     "mean_W": 42.65838333333333,
+     "min_W": 42.47,
+     "max_W": 42.96,
+     "p10_W": 42.57,
+     "p90_W": 42.76
+    },
+    "rapl_host": {
+     "n": 599,
+     "median_W": 279.6012031171713,
+     "mean_W": 280.43393495377904,
+     "min_W": 264.6140956181136,
+     "max_W": 308.1923753080528,
+     "p10_W": 269.37835341596497,
+     "p90_W": 289.457200723102
+    }
+   },
+   "node_W": 322.2712031171713,
+   "gpu_W": 42.67,
+   "rapl_host_W": 279.6012031171713,
+   "host_W": 279.6012031171713,
+   "max_gap_s": 0.07242965698242188
+  }
+ ],
+ "phases": {
+  "on": {
+   "n_windows": 30,
+   "measured_s": 1800.0022473335266,
+   "meters": {
+    "gpu": {
+     "n": 17993,
+     "median_W": 62.0,
+     "mean_W": 62.12586505863391,
+     "min_W": 60.9,
+     "max_W": 64.84,
+     "p10_W": 61.51,
+     "p90_W": 62.98,
+     "achieved_hz": 9.996098630795784,
+     "errors": 0,
+     "last_error": ""
+    },
+    "rapl_host": {
+     "n": 17991,
+     "median_W": 279.88266926154563,
+     "mean_W": 281.1630267142337,
+     "min_W": 258.5564600455688,
+     "max_W": 315.1846983571572,
+     "p10_W": 269.1075431672214,
+     "p90_W": 291.67133751494777,
+     "achieved_hz": 9.994987521071915,
+     "errors": 0,
+     "last_error": ""
+    }
+   },
+   "node_W": 341.88266926154563,
+   "gpu_W": 62.0,
+   "rapl_host_W": 279.88266926154563,
+   "node_window_median_W": 342.32180235677055,
+   "host_W_window_median": 280.45744926068573
+  },
+  "gated": {
+   "n_windows": 30,
+   "measured_s": 1799.7534263134003,
+   "meters": {
+    "gpu": {
+     "n": 17989,
+     "median_W": 42.76,
+     "mean_W": 42.79922119072767,
+     "min_W": 42.36,
+     "max_W": 43.46,
+     "p10_W": 42.57,
+     "p90_W": 43.06,
+     "achieved_hz": 9.99525809313141,
+     "errors": 0,
+     "last_error": ""
+    },
+    "rapl_host": {
+     "n": 17985,
+     "median_W": 279.5848405750368,
+     "mean_W": 280.97548579611464,
+     "min_W": 258.6723462936279,
+     "max_W": 968.9617937063897,
+     "p10_W": 268.67918154177835,
+     "p90_W": 291.8476163084907,
+     "achieved_hz": 9.993035566455523,
+     "errors": 0,
+     "last_error": ""
+    }
+   },
+   "node_W": 322.3448405750368,
+   "gpu_W": 42.76,
+   "rapl_host_W": 279.5848405750368,
+   "node_window_median_W": 322.53594307543665,
+   "host_W_window_median": 279.86594307543663
+  }
+ },
+ "derived": {
+  "node_estimate_complete": false,
+  "rung": 3,
+  "host_sleep_used": false,
+  "windows_per_arm": 30,
+  "meets_min_windows": true,
+  "host_idle_criterion_W": 10.0,
+  "node_on_W": 341.88266926154563,
+  "node_gated_W": 322.3448405750368,
+  "node_saving": 0.05714775986951848,
+  "gpu_on_W": 62.0,
+  "gpu_gated_W": 42.76,
+  "gpu_only_saving": 0.3103225806451613,
+  "host_on_W": 280.45744926068573,
+  "host_gated_W": 279.86594307543663,
+  "host_delta_W": 0.5915061852491021,
+  "host_idled_down": false,
+  "host_note": "host_idled_down 的判据取自 EXPERIMENTS.md E2：门控期主机 <10 W，且相对常开降幅 >5 W。host 由「节点表 − GPU 表」导出，两张表的口径不同（AC/DC），差值含 PSU 损耗，故这是**近似**的主机功率。",
+  "gpu_share_of_node_idle": 0.181348765451954
+ }
+}

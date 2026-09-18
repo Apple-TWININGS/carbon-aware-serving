@@ -168,7 +168,14 @@ class Sampler:
             self._th.join(timeout=5)
 
 
-def foreign_apps(gpu: int, mine: int) -> list[str]:
+def foreign_apps(gpu: int, allowed: set[int]) -> list[str]:
+    """列出**不属于 allowed 集合**的 GPU 计算进程。空列表 = 卡是干净的。
+
+    ⚠️ `allowed` 必须是父进程 **加上全部 worker**。本脚本的 worker 是独立子进程，
+    只排除父 PID 会把**自己的 worker 判成外来进程**，于是 `exclusive` 断言必然失败
+    （本次真实踩到）。barrier 之前所有 worker 都已加载完并持有显存，所以这一步必须在
+    开闸**前后各查一次**，且两次都要带上完整的 allowed 集合。
+    """
     try:
         o = subprocess.check_output(
             ["nvidia-smi", f"--id={gpu}",
@@ -177,7 +184,7 @@ def foreign_apps(gpu: int, mine: int) -> list[str]:
     except Exception:
         return []
     return [ln.strip() for ln in o.splitlines()
-            if ln.strip() and ln.split(",")[0].strip() != str(mine)]
+            if ln.strip() and int(ln.split(",")[0].strip()) not in allowed]
 
 
 def pct(xs: list[float], q: float) -> float:
@@ -273,7 +280,9 @@ def main() -> int:
             time.sleep(0.2)
         print(f"[K={k}] {k} 个 worker 就绪（{time.time()-t0:.1f}s）", flush=True)
 
-        pre = foreign_apps(args.gpu, os.getpid())
+        # allowed = 父进程 + 全部 worker（worker 是独立 PID，不带上就会误判成外来进程）
+        allowed = {os.getpid()} | {p.pid for p in procs}
+        pre = foreign_apps(args.gpu, allowed)
         sampler = Sampler(args.gpu)
         sampler.start()
         r0 = time.time()
@@ -282,7 +291,7 @@ def main() -> int:
             p.wait()
         wall = time.time() - r0
         sampler.stop()
-        post = foreign_apps(args.gpu, os.getpid())
+        post = foreign_apps(args.gpu, allowed)
 
         res = [json.loads(Path(wout.format(idx=i)).read_text()) for i in range(k)]
         lat = [x for r in res for x in r["latencies"]]

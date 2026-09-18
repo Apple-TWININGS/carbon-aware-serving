@@ -74,8 +74,16 @@ def test_paper_does_not_claim_a_node_level_lower_bound(paper: str) -> None:
 
 
 def test_readme_carries_the_host_caveat(readme: str) -> None:
-    assert "节点级" in readme and "上界" in readme, "README 必须写明节点级上界"
-    assert "主机" in readme, "README 必须说明主机功耗没有测"
+    """README 必须写明「节点级上界」与「主机没测」。
+
+    ⚠️ 双语守卫：README 主版本是英文，中文原文在 `README.zh-CN.md`。两个版本
+    任意一个到位即可 —— 守的是**这句话写了没有**，不是它用什么语言写。
+    """
+    low = readme.lower()
+    assert ("节点级" in readme and "上界" in readme) or ("node" in low and "upper bound" in low), (
+        "README 必须写明节点级上界（中文「节点级 + 上界」或英文 node + upper bound）")
+    assert "主机" in readme or "host" in low, (
+        "README 必须说明主机功耗没有测（中文「主机」或英文 host）")
 
 
 # ---------------------------------------------------------------------------
@@ -196,9 +204,13 @@ def test_paper_documents_the_idle_term_uncertainty(paper: str) -> None:
 
 
 def test_readme_carries_the_idle_section(readme: str) -> None:
-    """README 必须保留「空闲项依赖热状态」这一节——它是本工作最重要的方法学发现。"""
+    """README 必须保留「空闲项依赖热状态」这一节——它是本工作最重要的方法学发现。
+
+    ⚠️ 双语守卫：英文版写 thermal history，中文版写「热状态 / 卡温」，任一命中即可。
+    """
     assert "## 10." in readme, "README 必须有 §10（方法与自我审计）"
-    assert "热状态" in readme or "卡温" in readme, "README §10 必须写明真变量是卡温"
+    assert "热状态" in readme or "卡温" in readme or "thermal" in readme.lower(), (
+        "README §10 必须写明真变量是卡温（中文「热状态/卡温」或英文 thermal）")
     for token in ("+0.65%", "+9.56%"):
         assert token in readme, f"README §10 缺少实测值 {token}"
 
@@ -210,11 +222,14 @@ def test_readme_says_what_was_done() -> None:
     读者要翻到第三节才知道做了什么。门面必须先是功劳清单，其次才是自我审计。
     """
     readme = read(README)
-    assert "## 0. 我做了什么" in readme, "README 开头必须有「我做了什么」一节"
+    # ⚠️ 双语守卫：英文版标题是「## 0. What I did」（中文原文见 README.zh-CN.md）。
+    intro_head = next((h for h in ("## 0. 我做了什么", "## 0. What I did") if h in readme), None)
+    assert intro_head is not None, (
+        "README 开头必须有「我做了什么」一节（中文「## 0. 我做了什么」或英文「## 0. What I did」）")
     head = readme[:6000]
     assert "σ" in head and "0.198%" in head, "头版必须给出 σ 与它的实测值"
     # 自我审计必须在后面，不能在门面上
-    assert readme.index("## 0. 我做了什么") < readme.index("## 10."), \
+    assert readme.index(intro_head) < readme.index("## 10."), \
         "自我审计必须下沉到门面之后"
 
 
@@ -247,7 +262,7 @@ def test_readme_quotes_the_real_test_count() -> None:
 
     readme = read(README)
     claimed = [int(m) for m in re.findall(r"(\d+)\s*(?:passed|条断言)", readme)]
-    assert claimed, "README 必须写出测试条数（30 秒版的 `pytest tests/ -q` 与工程规模行）"
+    assert claimed, "README 必须写出测试条数（30 秒版那句 / the 30-second section）"
 
     out = subprocess.run([sys.executable, "-m", "pytest", "tests/", "--collect-only", "-q"],
                          cwd=ROOT, capture_output=True, text=True)
@@ -267,9 +282,20 @@ def test_readme_documents_the_figure_misreadings(readme: str) -> None:
     这张图曾出现过一个真缺陷：棕线上写着「实测散点在这里跨过 50%」并指向 λ*_B1=28.5，
     而散点实际在 λ≈34 处跨过（见 `tests/test_sigma_curve_annotations.py`）。
     长解释因此从图上搬到图注——**图注就必须承担这三条**，否则读者还是会误读。
+
+    ⚠️ 双语守卫：图注在英文版里写 green circles / red square，在中文版里写「绿圈 / 红方块」，
+    两条 λ 与 λ≈34 是字形 token，两版都一样。任一语言命中即可。
     """
-    for token in ("λ*_{B=1}", "λ≈34", "绿圈", "红方块"):
-        assert token in readme, f"fig.3 的图注缺少「{token}」这一条说明"
+    low = readme.lower()
+    for tokens, why in (
+        (("λ*_{B=1}",), "两条 λ* 不是同一个东西"),
+        (("λ≈34",), "实测散点跨过 50% 的位置"),
+        (("绿圈", "green circle"), "绿圈与蓝线的口径差异"),
+        (("红方块", "red square"), "红方块只有一个点"),
+    ):
+        assert any(t in readme or t in low for t in tokens), (
+            f"fig.3 的图注缺少「{why}」这一条说明"
+            f"（接受 {' 或 '.join(tokens)}）")
 
 
 # ---------------------------------------------------------------------------

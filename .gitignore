@@ -79,6 +79,8 @@ data_cache/
 !data/results/thermal_bias.json
 !data/results/floor_recovery.json
 !data/results/deadline_sweep_fixed.json
+# E2 节点级功耗：README §4 与 PAPER §3.5 的节点级数字全部来自这个产物，必须入库
+!data/results/node_power_a800.json
 
 # --- 复现凭证：data/measurements/** 必须入库 --------------------------------
 # 这是「原始功率日志 + 碳轨迹 + 环境指纹」的白名单放行。ENV.json 属于凭证的一部分
