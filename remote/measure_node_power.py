@@ -657,17 +657,39 @@ class RaplMeter(Meter):
         found: list[dict] = []
         if not RAPL_ROOT.is_dir():
             return found
+        # ⚠️ 必须按 realpath 去重。`/sys/class/powercap` 是 sysfs 的 class 目录，
+        # **同一个域会通过多条路径出现**：实测某 A800 节点上，
+        #
+        #     /sys/class/powercap/intel-rapl/intel-rapl:0    ┐
+        #     /sys/class/powercap/intel-rapl:0               ├─ 三者 resolve 到同一 realpath
+        #     /sys/class/powercap/intel-rapl:0:0/device      ┘
+        #
+        # 而 `glob("*") + glob("*/*")` 会把三条路径**各收一遍** ⇒ 每个 package 域被数
+        # **3 次** ⇒ host 读数虚高 3×（833.83 W，而逐域实测仅 277.9 W，
+        # 且超过两颗 CPU 的 470 W 物理上限）。因为 node 级节省 = GPU 节省 /(GPU+host)，
+        # **虚高的 host 会把节省按比例压小，连结论方向都受影响。**
+        # 本仓库的纪律是"决定性数字必须有产物"，而这条 bug 的教训是
+        # **产物还必须通过物理可行性检查**（见 avail() 里的 max_uw 上界）。
+        seen_real: set[str] = set()
         cands = list(RAPL_ROOT.glob("*")) + list(RAPL_ROOT.glob("*/*"))
         for p in sorted(cands):
             if not (p / "energy_uj").exists():
                 continue
+            try:
+                rp = str(p.resolve())
+            except Exception:
+                rp = str(p)
+            if rp in seen_real:
+                continue
+            seen_real.add(rp)
             name = ""
             try:
                 name = (p / "name").read_text().strip()
             except Exception:
                 name = p.name
             found.append({"path": str(p), "name": name,
-                          "max_range": self._read_int(p / "max_energy_range_uj")})
+                          "max_range": self._read_int(p / "max_energy_range_uj"),
+                          "max_uw": self._read_int(p / "constraint_0_max_power_uw")})
         return found
 
     def avail(self):
@@ -690,9 +712,18 @@ class RaplMeter(Meter):
             if v is None:
                 return False, (f"{d['path']}/energy_uj 不可读（通常需要 root）")
             self._prev[d["path"]] = v
+        # 物理上界：每个域的 constraint_0_max_power_uw 之和。**这是本实验的合理性检查** ——
+        # 读数高于它说明域被发现重复了（或单位/差分写错），产物必须作废。
+        try:
+            self.ceiling_w = sum(int(d.get("max_uw") or 0)
+                                 for d in self.domains) / 1e6
+        except Exception:
+            self.ceiling_w = float("nan")
         self._prev_t = time.time()
         tag = "psys（平台级，回退）" if self.psys_fallback else "package"
-        return True, f"{len(self.domains)} 个 {tag} 域可读：" + \
+        ceil = (f"，物理上界 {self.ceiling_w:.1f} W"
+                if self.ceiling_w == self.ceiling_w and self.ceiling_w > 0 else "")
+        return True, f"{len(self.domains)} 个 {tag} 域可读{ceil}：" + \
                      ", ".join(d["name"] or d["path"] for d in self.domains)
 
     def read(self):

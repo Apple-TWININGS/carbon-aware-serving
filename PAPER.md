@@ -1054,6 +1054,22 @@ carbon claim; §6.4.2 lists the four checks this section adds.
    mask itself had been verified correct element-by-element.
 8. **Never quote absolute power for a lever that changes throughput.** If throughput moves, the only
    comparable quantity is energy per unit of work.
+9. **Repeat any measurement whose deviation you intend to interpret.** A single run's departure from
+   expectation is not evidence until it exceeds the session's resolution floor (§4.5.2 puts it at a
+   few percent at low λ). This applies with particular force to the numbers in this paper, which are
+   all *measured* — the defect we are documenting is in how they were **accounted for and reported**,
+   not in whether they were taken. §6.4's own 16 K energy result is the case: it departs from the
+   expectation by +156%, so it is worth re-running before being quoted, and it is quoted here only
+   after the repeat, with the run-to-run spread stated alongside it.
+
+> **A distinction this section must not blur.** Two failure modes look similar in a table and are
+> not the same thing. In one, a path was **measured but mis-accounted**: the logs exist, the numbers
+> are real, and the error is in the inference drawn from them — that is this paper's own history, and
+> it is correctable by re-running and re-deriving. In the other, a path **never emitted information
+> at all** (the HCG case in §6.4.1, whose "efficient" output was a constant), where no amount of
+> re-accounting helps because there was never a measurement underneath. **The first is a discipline
+> failure; the second is a dead path.** Both belong in the taxonomy, but conflating them would
+> wrongly impugn numbers that were genuinely taken.
 
 #### 6.4.3 The frontier reached the same boundary from the other side
 
