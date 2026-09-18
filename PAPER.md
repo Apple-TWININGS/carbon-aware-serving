@@ -1029,17 +1029,27 @@ an exception, failed a test, or produced an implausible magnitude:
 
 | Codebase | What it claimed | What the decisive measurement showed |
 |---|---|---|
-| HCG | an efficient path with 79.7% fewer FLOPs | output was **constant** (the output projection's bias); the path never emitted information — and 209 tests passed |
-| HCG | a routing probe showing gate effectiveness | the probe ran on an **untrained** model |
-| CGA | a "sparse" aggregation | `QKᵀ` was still computed in full: zero FLOPs saved |
-| DSA-HMMP | a tree-distance structural prior | the distance returned a *depth difference*, identically `1` on a balanced tree — a row-wise constant, which softmax annihilates. Measured effect: **exactly `0.000e+00`**, bit-identical to no bias. 209 tests passed under **both** the broken and the corrected definition |
+| sibling S1 (long-context hybrid routing) | an efficient path with 79.7% fewer FLOPs | output was **constant** — equal to the output projection's bias. The linear branch's feature map underflowed to exactly `0.0` because a projection was never normalised, so every token routed to that branch received no information. **S1 now documents this itself**, guards it with a regression test, and reports the before/after (0% vs 100% zero features) |
+| sibling S1 | a routing probe showing gate effectiveness | the probe ran on an **untrained** model. S1 now states that its own routing diagnostic is bimodal and is "a measurement of noise" until re-run with a checkpoint |
+| sibling S1 | hybrid routing is cheaper | **its FLOP reduction does not survive contact with wall-clock**: 80.45% fewer FLOPs at a sequence length of 2048, and **9.71× slower** than full softmax (615.50 vs 63.38 ms), with the reduction *negative* at length 128. S1 localises the cost to the pruning bookkeeping (a `nonzero` plus per-layer gather/scatter, with a device synchronisation per layer), and its own data shows the tell: the configuration routing **fewest** queries (0.3%) carries the **largest** relative overhead (4.07×) |
+| sibling S2 (a "sparse" aggregation) | sparse aggregation | the full `QKᵀ` was still computed: zero FLOPs saved |
+| sibling S3 (a tree-structured attention prior) | a distance-based structural prior | the distance returned a *depth difference*, identically `1` on a balanced tree — a row-wise constant, which softmax annihilates. Measured effect: **exactly `0.000e+00`**, bit-identical to no bias. 209 tests passed under **both** the broken and the corrected definition |
 | CASB (bridge) | a tree-distance bias injected into attention | the injection was gated on `attention_mask is not None`, while the sdpa path passes `None` in **28 of 28 layers** (measured) — so the bias was never applied |
 | CASB (this section) | sparsity worth its overhead | both axes worse, as above |
+| CASB (E2) | process-exit gating saves 33.7% | the RAPL domain discovery counted each package **three times** (sysfs exposes one domain under several paths), inflating the host term 3× and producing a reading **above the two sockets' combined physical ceiling** |
 
 The pattern is not carelessness. It is that **"we added a mechanism" and "the mechanism had an
 effect" are different claims, and only the second is measurable** — while the first is what the code,
 the configuration and the commit message all report. §6.3's check list is what we now run before any
 carbon claim; §6.4.2 lists the four checks this section adds.
+
+> **Three of these rows are now the sibling libraries' own published findings, and the distinction
+> matters.** S1's dead path, its untrained probe and its FLOP-versus-latency gap are documented,
+> measured and guarded **in S1's own README** by the time of writing — we are citing a published
+> correction, not exposing one. That is the outcome this audit is meant to produce: not a catalogue
+> of other people's mistakes, but evidence that **a project can measure its way out of this class of
+> failure once it asserts effect rather than intent.** The rows where the finding is still ours are
+> exactly those with no such write-up.
 
 #### 6.4.2 Four further pre-flight checks
 
@@ -1066,7 +1076,7 @@ carbon claim; §6.4.2 lists the four checks this section adds.
 > not the same thing. In one, a path was **measured but mis-accounted**: the logs exist, the numbers
 > are real, and the error is in the inference drawn from them — that is this paper's own history, and
 > it is correctable by re-running and re-deriving. In the other, a path **never emitted information
-> at all** (the HCG case in §6.4.1, whose "efficient" output was a constant), where no amount of
+> at all** (the S1 case in §6.4.1, whose "efficient" output was a constant), where no amount of
 > re-accounting helps because there was never a measurement underneath. **The first is a discipline
 > failure; the second is a dead path.** Both belong in the taxonomy, but conflating them would
 > wrongly impugn numbers that were genuinely taken.
