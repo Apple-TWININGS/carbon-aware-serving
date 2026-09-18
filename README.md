@@ -19,7 +19,7 @@ $$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强�
 进程退出式门控（**33.7%**，GPU 口径）。
 
 **证据。** 每个数字都带产出脚本与口径，`eval/canonical.py` 是**唯一事实来源**，
-测试全绿（`pytest tests/ -q` → **672 passed**，0 skipped，可自行复核）；
+测试全绿（`pytest tests/ -q` → **692 passed**，0 skipped，可自行复核）；
 完整论文见 [`PAPER.md`](PAPER.md)（含一次自我撤回）。
 
 ![σ(λ) 实测相图](figures/fig3_sigma_curve.png)
