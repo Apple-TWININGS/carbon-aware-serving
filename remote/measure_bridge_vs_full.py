@@ -93,6 +93,19 @@ def build_prompt(tok, target_tokens: int) -> str:
     return tok.decode(ids)
 
 
+def _resolvable(lo: float, hi: float, delta: float) -> str:
+    """CI 里有 nan（轮数 <2）时**不能**报可分辨——nan 比较恒为 False，
+    会让 `not (lo <= 0 <= hi)` 变成 True，把一个"没有 CI"的读数报成"可分辨"。
+    冒烟测试（--cycles 1）就是这么撞出来的。"""
+    if lo != lo or hi != hi:
+        return "**无 CI**（轮数 <2，只能当冒烟看，不是结论）"
+    if lo <= 0 <= hi:
+        return "**不可分辨**（CI 跨 0）"
+    if abs(delta) < RESOLUTION_FLOOR:
+        return f"**不可分辨**（|差值| < {RESOLUTION_FLOOR:.0%} 下限）"
+    return "可分辨"
+
+
 def bootstrap_ci(vals: list[float], n: int = 2000, alpha: float = 0.05,
                  seed: int = 0) -> tuple[float, float]:
     if len(vals) < 2:
@@ -153,12 +166,18 @@ def main() -> int:
     ap.add_argument("--arms", nargs="+", default=["full", "sdpa", "triton"],
                     choices=sorted(ARMS))
     ap.add_argument("--idle-seconds", type=float, default=8.0)
+    ap.add_argument("--throughput-only", action="store_true",
+                    help="只测吞吐、不采功率：给「没有 nvidia-smi 的 vGPU / 非 A800 卡」用的侦察模式。"
+                         "结论只能回答「bridge 慢多少」——而**这恰好就是待测的问题**："
+                         "功率两端已有凭据（189.36 / 181.18 W，已独立重算过）")
     ap.add_argument("--dry-run", action="store_true",
                     help="打印计划、判据与成本预估，不碰 GPU、不写产物")
     args = ap.parse_args()
 
     if args.dry_run:
         plan(args.ctx, args.arms, args.cycles)
+        if args.throughput_only:
+            print("\n  [throughput-only] 跳过功率采样：只出 tok/s 与其 CI，不出 J/token。")
         print("\n[dry-run] 未加载模型、未采样、未写产物。")
         return 0
 
@@ -166,7 +185,7 @@ def main() -> int:
     from transformers import AutoModelForCausalLM, AutoTokenizer    # noqa: PLC0415
     from lever_audit_ext import PowerSampler, measure_idle          # noqa: PLC0415
 
-    sampler = PowerSampler(interval_ms=100)
+    sampler = None if args.throughput_only else PowerSampler(interval_ms=100)
     tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
     tok.padding_side = "left"
     if tok.pad_token is None:
@@ -192,29 +211,37 @@ def main() -> int:
                     print(f"  [{arm}] 已挂载 {n_patched} 个 attention 模块 "
                           f"(kernel={kernel}, window={window})", flush=True)
                 model.eval()
-                idle_w = measure_idle(args.idle_seconds)
+                idle_w = float("nan") if sampler is None else measure_idle(args.idle_seconds)
                 with torch.no_grad():                      # 预热，不计入
                     model.generate(**enc, max_new_tokens=8, do_sample=False,
                                    pad_token_id=tok.pad_token_id)
                 torch.cuda.synchronize()
-                sampler.start(); t0 = time.time()
+                if sampler is not None:
+                    sampler.start()
+                t0 = time.time()
                 with torch.no_grad():
                     out = model.generate(**enc, max_new_tokens=args.new_tokens,
                                          do_sample=False, pad_token_id=tok.pad_token_id)
                 torch.cuda.synchronize(); t1 = time.time()
-                sampler.stop()
-                st = sampler.load_stats(t0, t1)
                 n_new = int((out.shape[1] - n_in) * args.batch)
                 tps = n_new / (t1 - t0)
                 rec = {"arm": arm, "kernel": kernel, "window": window, "ctx_tokens": n_in,
                        "cycle": cycle, "tokens": n_new, "elapsed_s": t1 - t0,
-                       "tok_per_s": tps, "load_W": st["loaded_only_mean_W"],
-                       "loaded_frac": st["loaded_frac"], "idle_W": idle_w,
-                       "J_per_token": st["loaded_only_mean_W"] / tps}
+                       "tok_per_s": tps}
+                if sampler is not None:
+                    sampler.stop()
+                    st = sampler.load_stats(t0, t1)
+                    rec.update(load_W=st["loaded_only_mean_W"],
+                               loaded_frac=st["loaded_frac"], idle_W=idle_w,
+                               J_per_token=st["loaded_only_mean_W"] / tps)
                 rows.append(rec)
-                print(f"  cycle={cycle} {arm:>7}  {tps:>8.2f} tok/s  "
-                      f"{st['loaded_only_mean_W']:>7.2f} W  {rec['J_per_token']:>8.4f} J/tok"
-                      f"  (idle {idle_w:.2f} W)", flush=True)
+                if sampler is not None:
+                    print(f"  cycle={cycle} {arm:>7}  {tps:>8.2f} tok/s  "
+                          f"{rec['load_W']:>7.2f} W  {rec['J_per_token']:>8.4f} J/tok"
+                          f"  (idle {idle_w:.2f} W)", flush=True)
+                else:
+                    print(f"  cycle={cycle} {arm:>7}  {tps:>8.2f} tok/s  "
+                          f"({n_new} tokens / {rec['elapsed_s']:.2f} s)", flush=True)
                 del model
                 torch.cuda.empty_cache()
 
@@ -225,28 +252,54 @@ def main() -> int:
     summary: dict = {}
 
     print("\n" + "=" * 92)
-    print("汇总：J/token = 同一次运行的负载功率 / 同一时间窗的吞吐")
+    head = "汇总：J/token = 同一次运行的负载功率 / 同一时间窗的吞吐" if sampler is not None \
+        else "汇总（throughput-only）：只比吞吐，不出 J/token"
+    print(head)
     print("=" * 92)
     for ctx, rs in sorted(by_ctx.items()):
         print(f"\n--- ctx={ctx} token ---")
-        print(f"  {'arm':>8}{'tok/s 中位':>12}{'95% CI':>22}{'负载 W':>10}"
-              f"{'J/token':>10}{'95% CI':>22}")
+        print(f"  {'arm':>8}{'tok/s 中位':>12}{'95% CI':>22}"
+              + ("" if sampler is None else f"{'负载 W':>10}{'J/token':>10}{'95% CI':>22}"))
         agg: dict[str, dict] = {}
         for arm in args.arms:
             v = [r for r in rs if r["arm"] == arm]
             tps = [r["tok_per_s"] for r in v]
-            jpt = [r["J_per_token"] for r in v]
-            m_tps, m_j = statistics.median(tps), statistics.median(jpt)
-            ci_t, ci_j = bootstrap_ci(tps), bootstrap_ci(jpt)
-            agg[arm] = {"n": len(v), "tok_per_s_median": m_tps, "ci_tok_per_s": ci_t,
-                        "J_per_token_median": m_j, "ci_J_per_token": ci_j,
-                        "load_W_median": statistics.median([r["load_W"] for r in v]),
-                        "idle_W_median": statistics.median([r["idle_W"] for r in v])}
-            print(f"  {arm:>8}{m_tps:>12.2f}{f'[{ci_t[0]:.2f}, {ci_t[1]:.2f}]':>22}"
-                  f"{agg[arm]['load_W_median']:>10.2f}{m_j:>10.4f}"
-                  f"{f'[{ci_j[0]:.4f}, {ci_j[1]:.4f}]':>22}")
+            m_tps = statistics.median(tps)
+            ci_t = bootstrap_ci(tps)
+            agg[arm] = {"n": len(v), "tok_per_s_median": m_tps, "ci_tok_per_s": ci_t}
+            line = f"  {arm:>8}{m_tps:>12.2f}{f'[{ci_t[0]:.2f}, {ci_t[1]:.2f}]':>22}"
+            if sampler is not None:
+                jpt = [r["J_per_token"] for r in v]
+                ci_j = bootstrap_ci(jpt)
+                agg[arm].update(J_per_token_median=statistics.median(jpt),
+                                ci_J_per_token=ci_j,
+                                load_W_median=statistics.median([r["load_W"] for r in v]),
+                                idle_W_median=statistics.median([r["idle_W"] for r in v]))
+                line += (f"{agg[arm]['load_W_median']:>10.2f}"
+                         f"{agg[arm]['J_per_token_median']:>10.4f}"
+                         f"{f'[{ci_j[0]:.4f}, {ci_j[1]:.4f}]':>22}")
+            print(line)
         summary[str(ctx)] = agg
 
+        # 结论判定：有功率就按 J/token 判（论文那个量），没有就按吞吐判（待测的问题本身）
+        base = "full"
+        if base not in agg:
+            continue
+        if sampler is None:
+            print(f"\n  参照系：full 的吞吐 = {agg[base]['tok_per_s_median']:.2f} tok/s；"
+                  f"论文用的 bridge 吞吐惩罚是 12.8%（=43.5 vs 49.9）")
+            for arm in args.arms:
+                if arm == base:
+                    continue
+                d = agg[arm]["tok_per_s_median"] / agg[base]["tok_per_s_median"] - 1
+                d_ci = (agg[arm]["ci_tok_per_s"][0] / agg[base]["tok_per_s_median"] - 1,
+                        agg[arm]["ci_tok_per_s"][1] / agg[base]["tok_per_s_median"] - 1)
+                print(f"  {arm}: {d:+.1%} vs full，95% CI [{d_ci[0]:+.1%}, {d_ci[1]:+.1%}]"
+                      f"  ⇒ {_resolvable(*d_ci, d)}")
+                print(f"      换算到每 token 能量（用论文实测的 189.36 / 181.18 W）："
+                      f"{181.18 / (agg[arm]['tok_per_s_median']):.4f} vs 3.7947 J/token"
+                      f"  ⇒ {'bridge 更差' if 181.18 / agg[arm]['tok_per_s_median'] > 3.7947 else '**bridge 不差于 full**'}")
+            continue
         if "full" in agg:
             p_full, j_full = agg["full"]["load_W_median"], agg["full"]["J_per_token_median"]
             print(f"\n  参照系：full 的 J/token = {j_full:.4f}")
@@ -258,11 +311,11 @@ def main() -> int:
                 delta = agg[arm]["J_per_token_median"] / j_full - 1
                 d_ci = (agg[arm]["ci_J_per_token"][0] / j_full - 1,
                         agg[arm]["ci_J_per_token"][1] / j_full - 1)
-                resolvable = not (d_ci[0] <= 0 <= d_ci[1]) and abs(delta) >= RESOLUTION_FLOOR
+                resolvable = _resolvable(d_ci[0], d_ci[1], delta)
                 print(f"  {arm}: 盈亏平衡吞吐 = {p_b:.2f} / {j_full:.4f} = **{be:.2f} tok/s**"
                       f"   （实测 {agg[arm]['tok_per_s_median']:.2f} tok/s）")
                 print(f"      => 每 token 能量 {delta:+.1%}，95% CI [{d_ci[0]:+.1%}, {d_ci[1]:+.1%}]"
-                      f"  ⇒ {'可分辨' if resolvable else '**不可分辨**（CI 跨 0 或低于 3–4% 下限）'}")
+                      f"  ⇒ {resolvable}")
             # 把论文那组数字并排放一次，方便直接对照
             print(f"\n  对照论文现在用的数：full {PAPER['full_load_W']:.2f} W/{PAPER['full_tok_s']} tok/s"
                   f" vs bridge {PAPER['bridge_load_W']:.2f} W/{PAPER['bridge_tok_s']} tok/s"
@@ -276,9 +329,12 @@ def main() -> int:
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "model": args.model, "batch": args.batch, "new_tokens": args.new_tokens,
         "cycles": args.cycles, "arms": args.arms, "ctx": args.ctx,
-        "sampling_ms": 100, "threshold_W": 100.0,
+        "throughput_only": bool(args.throughput_only),
+        "sampling_ms": None if sampler is None else 100,
+        "threshold_W": None if sampler is None else 100.0,
         "purpose": "补上论文 §6 符号翻转所依赖的 bridge 吞吐的原始产物",
-        "does_not_measure": ["质量 PPL/MMLU", "主机/节点级功耗", "实例级 cold start"],
+        "does_not_measure": ["质量 PPL/MMLU", "主机/节点级功耗", "实例级 cold start"]
+                            + (["功率（本次为 throughput-only）"] if sampler is None else []),
         "paper_reference_values": PAPER,
         "rows": rows, "summary": summary,
     }
