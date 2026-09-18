@@ -919,6 +919,138 @@ Checks 1–3 are automated in this repository's `eval/canonical.py`, whose value
 from the raw power logs by a regression test so that they cannot drift silently; check 4 is the
 reason the rest of this paper is organised the way it is.
 
+### 6.4 The third lever: a "sparse" attention that is worse on both axes at once
+
+Our abstract names three levers the literature relies on: shift work in time, switch precision, and
+**skip attention blocks**. §6.1–6.3 dissect the second. This subsection reports what happened when
+we measured the third one properly — not as a story of a missing optimization, but as a second,
+independent instance of the same failure: **numbers that are internally consistent, procedurally
+legal, and measuring the wrong thing.**
+
+**The result is two-dimensional, and both dimensions are negative.** Quality, on wikitext-103 with
+Qwen2.5-7B, 40 sequences of 2048 tokens formed by concatenating the corpus into a stream and
+re-chunking (so that the window is binding for every sequence), with every arm asserted to be
+genuinely sparse (`sparse calls == calls`, `kept_frac < 1`, recorded in the artifact):
+
+| kept fraction | PPL | vs full |
+|---|---|---|
+| 1.000 (full) | 6.8200 | — |
+| **0.469** | 7.7092 | **×1.130** |
+| 0.375 | 9.6039 | ×1.408 |
+| 0.305 | 11.6433 | ×1.707 |
+| **0.219** | 15.3668 | **×2.253** |
+
+Energy, on the same workload family (2048-token prefill, three repetitions, GPU verified exclusive
+by a compute-process check recorded in the artifact):
+
+| arm | tok/s | power | **E/N (J/token)** | vs full |
+|---|---|---|---|---|
+| full | 12477.3 | 296.7 W | **0.0238** | — |
+| kept 0.469 | 10068.6 | 298.9 W | 0.0297 | **+24.8%** |
+| kept 0.375 | 9968.2 | 297.0 W | 0.0298 | **+25.3%** |
+
+**Power does not fall at all** (296.7 → 298.9 → 297.0 W). Prefill is compute-bound, so an additive
+mask that does not reduce arithmetic adds overhead without reducing the power draw. There is
+therefore no sense — not even in sign — in which this lever saves energy, and at 47% retention it
+also costs 13% perplexity. **A knob that makes both axes worse is the cleanest possible instance of
+finding 1 in §5.1:** a compute-side lever moving 1.1× in Δe, against 70.6× for batch size.
+
+**The mechanism is instrumented, not asserted.** §6.1 states that the earlier bridge "saving" was
+entirely a throughput penalty. Here we measured the mechanism directly rather than inferring it:
+the sparse path adds host-side work (mask construction, a `repeat_interleave`, an `expand`, a
+`contiguous`) between GPU kernels, so the GPU idles in the gaps. Averaged over wall-clock,
+`power.draw` therefore *falls* while throughput falls further — which is exactly the −10.9% power /
+−12.8% throughput / +2.2% per-token pattern of Error 2, reproduced in a second, independent codebase.
+The same mechanism has a degenerate case in decoding: the mask constructor special-cases a
+single-query step to full causality, so under generation the operator performs **full causal
+attention plus the mask overhead** — the assertion `sparse calls > 0` fails at `kept_frac = 1.000`,
+which is how we know there was never anything to save.
+
+**Three silent failures produced the legal-looking numbers.** Each was invisible to every test we
+had, and each is worth stating because the pattern recurs (§6.4.1).
+
+**(a) The evaluation corpus was shorter than the operator's threshold.** The mask constructor
+returns an all-ones mask when the key length does not exceed the window, which is a deliberate guard
+against edge conditions. The evaluation, however, used texts of 14–256 tokens, so every "window ≥
+512" arm silently evaluated **full attention**. The tell was not an error but an implausible
+*agreement*: PPL came out 13.4546 against 13.4550 for full. We read that as "lossless sparsity"; it
+is the fingerprint of having run the control twice. The fix is procedural, not numerical — the
+corpus must be longer than the operator's threshold, and the artifact must record how many evaluated
+sequences were actually in the sparse regime.
+
+**(b) Absolute power quoted as energy.** The −10.9% "saving" of Error 2 reappeared as a *fresh*
+observation in a different project: 178.1 W ÷ 49.9 tok/s against 158.7 W ÷ 43.5 tok/s is **+2.2% per
+token**. The same accounting error, made twice, months apart, by the same author.
+
+**(c) A shape-contract bug read as a scientific finding.** The sparse path returned
+`scaled_dot_product_attention`'s `(B, H, N, D)` where the attention-interface contract requires
+`(B, N, H, D)`. The caller's subsequent `reshape(B, N, −1)` has **exactly the same element count**,
+so it does not raise: it silently exchanges the token and head axes. Measured over 28 layers this
+produced a logit cosine of ≈ −0.02, which was read as "attention sparsity destroys fidelity" and
+motivated abandoning the operator. The control that located it is the one worth remembering:
+construct a configuration whose mask is **bit-equivalent to full causal attention** — in our case
+`kept_frac = 0.500244`, with 100% of rows fully causal — and assert that the output matches the
+control. That configuration gave cos = −0.0405 before the fix and **0.999924** after it. When a
+provably-neutral treatment does not reproduce the control, the fault is in the plumbing, not in the
+physics.
+
+#### 6.4.1 The same defect class in five codebases
+
+We audited the operator libraries we maintain for the property "the decisive number is produced by
+something other than what it names". Every one of them exhibited it, and none of the failures raised
+an exception, failed a test, or produced an implausible magnitude:
+
+| Codebase | What it claimed | What the decisive measurement showed |
+|---|---|---|
+| HCG | an efficient path with 79.7% fewer FLOPs | output was **constant** (the output projection's bias); the path never emitted information — and 209 tests passed |
+| HCG | a routing probe showing gate effectiveness | the probe ran on an **untrained** model |
+| CGA | a "sparse" aggregation | `QKᵀ` was still computed in full: zero FLOPs saved |
+| DSA-HMMP | a tree-distance structural prior | the distance returned a *depth difference*, identically `1` on a balanced tree — a row-wise constant, which softmax annihilates. Measured effect: **exactly `0.000e+00`**, bit-identical to no bias. 209 tests passed under **both** the broken and the corrected definition |
+| CASB (bridge) | a tree-distance bias injected into attention | the injection was gated on `attention_mask is not None`, while the sdpa path passes `None` in **28 of 28 layers** (measured) — so the bias was never applied |
+| CASB (this section) | sparsity worth its overhead | both axes worse, as above |
+
+The pattern is not carelessness. It is that **"we added a mechanism" and "the mechanism had an
+effect" are different claims, and only the second is measurable** — while the first is what the code,
+the configuration and the commit message all report. §6.3's check list is what we now run before any
+carbon claim; §6.4.2 lists the four checks this section adds.
+
+#### 6.4.2 Four further pre-flight checks
+
+5. **Assert the operator is live, in the artifact.** A call counter alone is insufficient in the
+   presence of silent fallback: record both the call count and the *realised sparsity*
+   (`kept_frac < 1`), and refuse to emit results when either assertion fails.
+6. **Assert the evaluation regime exceeds the operator's threshold.** A corpus shorter than the
+   window converts the treatment into the control without any warning, and the symptom is a
+   suspiciously exact agreement with the baseline rather than a discrepancy.
+7. **Use provably-neutral configurations as controls.** If a treatment can be made bit-equivalent to
+   the baseline, assert that it reproduces it. This single check is what localised (c), after the
+   mask itself had been verified correct element-by-element.
+8. **Never quote absolute power for a lever that changes throughput.** If throughput moves, the only
+   comparable quantity is energy per unit of work.
+
+#### 6.4.3 The frontier reached the same boundary from the other side
+
+It would be reasonable to read this section as "the lever was merely implemented badly". The
+literature suggests otherwise. The 2025 sparse-attention line — NSA, MoBA, InfLLM-V2 — shares one
+design decision: sparsity is **trainable and present from pre-training**, never bolted onto a
+pretrained model at inference time. That is the same conclusion our measurements force, reached from
+the opposite direction: we attempted the inference-time version and measured it as a double loss.
+
+Two of their released choices reproduce our quantitative boundaries rather than contradicting them.
+InfLLM-V2's shipped configuration sets `dense_len = 8192`: **below 8192 tokens it runs dense
+attention and the sparsity is switched off** — the Amdahl gate of §5.1, expressed as a
+production config field, against our measured crossover (block sparsity is a net loss at ctx 4096:
+0.97× and 0.85×). MoBA is reported as "used for prefill only, while we switch to full attention
+during generation" — the same boundary our decode instrumentation found, where the mask degenerates
+to full causality at a single-query step.
+
+So the third lever of our abstract is not unsolved; it is **solved by moving the problem earlier,
+into pre-training**, and where it is not solved, production configurations disable it under
+precisely the conditions our measurements predict. For a carbon-aware serving paper the consequence
+is the same either way: **an inference-time compute scheduler cannot reach it.** The lever is real
+for throughput and memory, which is where its authors claim it, and it is not a carbon lever. That is
+consistent with §5.1 and it is the reason our framework puts σ first.
+
 ---
 
 ## 7. Discussion

@@ -47,6 +47,7 @@ sys.path.insert(0, str(ROOT))
 CALLS = [0]
 SPARSE = [0]
 KEPT = [0.0, 0]
+FOREIGN: dict = {}
 
 
 def _install_guard() -> None:
@@ -78,27 +79,41 @@ def _install_guard() -> None:
 
 
 class PowerSampler:
-    """后台线程采 power.draw（W）。"""
+    """后台线程采 power.draw（W）与 utilization.gpu（%）。
+
+    同时记录 **foreign 计算进程**：`power.draw` 是**整卡**读数，一旦有别的进程在跑，
+    J/token 立刻失真。2026-09-18 真实场景：同机的另一个实例在装 vLLM、跑 LONG 库与
+    Qwen 模型。本实验当时**时间上错开且在不同机器**（产物 14:41:54 落盘，
+    对方 14:46 才开始），但"错开"不能靠事后回忆断言 —— 必须现场记录、事后可查。
+    """
 
     def __init__(self, idx: int = 0, interval: float = 0.05) -> None:
         self.idx, self.interval = idx, interval
         self.samples: list[float] = []
+        self.util: list[float] = []
+        self.mem: list[float] = []
         self._stop = threading.Event()
         self._th: threading.Thread | None = None
 
     def _loop(self) -> None:
         cmd = ["nvidia-smi", f"--id={self.idx}",
-               "--query-gpu=power.draw", "--format=csv,noheader,nounits"]
+               "--query-gpu=power.draw,utilization.gpu,memory.used",
+               "--format=csv,noheader,nounits"]
         while not self._stop.is_set():
             try:
                 out = subprocess.check_output(cmd, text=True, timeout=5).strip()
-                self.samples.append(float(out.splitlines()[0]))
+                pw, ut, mem = [x.strip() for x in out.splitlines()[0].split(",")[:3]]
+                self.samples.append(float(pw))
+                self.util.append(float(ut))
+                self.mem.append(float(mem))
             except Exception:
                 pass
             self._stop.wait(self.interval)
 
     def start(self) -> None:
         self.samples.clear()
+        self.util.clear()
+        self.mem.clear()
         self._stop.clear()
         self._th = threading.Thread(target=self._loop, daemon=True)
         self._th.start()
@@ -107,6 +122,43 @@ class PowerSampler:
         self._stop.set()
         if self._th:
             self._th.join(timeout=5)
+
+
+def foreign_compute_apps(gpu: int, mine: int) -> list[str]:
+    """列出**不属于本进程**的 GPU 计算进程。空列表 = 卡是干净的。"""
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", f"--id={gpu}",
+             "--query-compute-apps=pid,used_memory,process_name",
+             "--format=csv,noheader"], text=True, timeout=10).strip()
+    except Exception:
+        return []
+    bad = []
+    for ln in out.splitlines():
+        if not ln.strip():
+            continue
+        pid = ln.split(",")[0].strip()
+        if pid != str(mine):
+            bad.append(ln.strip())
+    return bad
+
+
+def _summarize(s: "PowerSampler", dt: float, n_tok: int) -> dict:
+    """把采样汇总成一行结果。**同时给出功率、吞吐、util 与 J/token** —— 四者缺一，
+    "功率降了" 就容易被误读成 "省电了"。"""
+    tps = n_tok / dt
+    pw = statistics.mean(s.samples) if s.samples else float("nan")
+    ut_mean = statistics.mean(s.util) if s.util else float("nan")
+    idle_frac = ((sum(1 for u in s.util if u < 50) / len(s.util))
+                 if s.util else float("nan"))
+    u95 = (statistics.quantiles(s.util, n=20)[-1] if len(s.util) >= 20
+           else (max(s.util) if s.util else float("nan")))
+    m95 = (statistics.quantiles(s.mem, n=20)[-1] if len(s.mem) >= 20
+           else (max(s.mem) if s.mem else float("nan")))
+    return {"j_per_token": pw / tps, "tokens_per_s": tps, "mean_W": pw,
+            "seconds": dt, "n_samples": len(s.samples),
+            "util_mean": ut_mean, "util_p95": u95, "idle_frac": idle_frac,
+            "mem_p95_mib": m95}
 
 
 def plan(max_len: int, n_chunk: int, windows: list[int]) -> None:
@@ -142,6 +194,12 @@ def main() -> int:
     ap.add_argument("--windows", type=int, nargs="+", default=[1536, 1024])
     ap.add_argument("--remote-blocks", type=int, default=0)
     ap.add_argument("--gpu", type=int, default=0)
+    ap.add_argument("--mode", choices=["prefill", "decode"], default="prefill",
+                    help="prefill = 2048-token 前向（GPU 打满）；"
+                         "decode = batch1 逐 token 自回归（GPU 未喂饱）")
+    ap.add_argument("--decode-len", type=int, default=256,
+                    help="decode 模式生成多少 token（含 KV cache）")
+    ap.add_argument("--prompt-len", type=int, default=512)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -171,7 +229,13 @@ def main() -> int:
             trust_remote_code=True, attn_implementation=impl).eval()
 
     def measure(model):
-        """返回 (median_J_per_token, tokens_per_s, mean_W, seconds)。"""
+        """返回 (J/token, tokens_per_s, mean_W, seconds, 采样数, util_p95, mem_p95)。"""
+        import os                                                           # noqa: PLC0415
+        mine = os.getpid()
+        pre = foreign_compute_apps(args.gpu, mine)
+        if pre:
+            print(f"  ⚠️ 开始前卡上已有别人的计算进程：{pre}", flush=True)
+
         for c in chunks[:5]:                       # 预热
             ids = torch.tensor([c], device="cuda:0")
             with torch.no_grad():
@@ -191,16 +255,67 @@ def main() -> int:
         torch.cuda.synchronize()
         dt = time.perf_counter() - t0
         s.stop()
+        post = foreign_compute_apps(args.gpu, mine)
 
         tps = n_tok / dt
-        pw = statistics.mean(s.samples) if s.samples else float("nan")
-        return pw / tps, tps, pw, dt, len(s.samples)
+        FOREIGN.setdefault("pre", []).extend(pre)
+        FOREIGN.setdefault("post", []).extend(post)
+        return _summarize(s, dt, n_tok)
+
+    def measure_decode(model):
+        """batch-1 自回归解码：**复现「功率降了但每 token 更费电」的那个场景**。
+
+        为什么要单独做一次：decode 时 `_sasa_bool` 有 `if Nq == 1: keep = causal`
+        的特判 ⇒ **根本没有稀疏**，只是在完整因果注意力外面套了一层 Python 侧
+        掩码构造。那层活是 host 侧的 ⇒ GPU 在 kernel 之间空转 ⇒
+        **按墙钟平均的 power.draw 会下降**，但墙钟涨得更多 ⇒ J/token 上升。
+        只报功率就会得出"省电"的错误结论。
+        """
+        import os                                                           # noqa: PLC0415
+        mine = os.getpid()
+        pre = foreign_compute_apps(args.gpu, mine)
+        if pre:
+            print(f"  ⚠️ 开始前卡上已有别人的计算进程：{pre}", flush=True)
+
+        ids = torch.tensor([stream_ids[:args.prompt_len]], device="cuda:0")
+        with torch.no_grad():
+            out = model(input_ids=ids, use_cache=True)
+        past = out.past_key_values
+        nxt = out.logits[:, -1:].argmax(-1)
+        for _ in range(5):                                   # 预热
+            with torch.no_grad():
+                out = model(input_ids=nxt, past_key_values=past, use_cache=True)
+            past = out.past_key_values
+            nxt = out.logits[:, -1:].argmax(-1)
+        torch.cuda.synchronize()
+
+        s = PowerSampler(args.gpu)
+        s.start()
+        t0 = time.perf_counter()
+        n_tok = 0
+        for _ in range(args.reps):
+            for _ in range(args.decode_len):
+                with torch.no_grad():
+                    out = model(input_ids=nxt, past_key_values=past, use_cache=True)
+                past = out.past_key_values
+                nxt = out.logits[:, -1:].argmax(-1)
+                n_tok += 1
+        torch.cuda.synchronize()
+        dt = time.perf_counter() - t0
+        s.stop()
+        FOREIGN.setdefault("pre", []).extend(pre)
+        FOREIGN.setdefault("post", []).extend(foreign_compute_apps(args.gpu, mine))
+        return _summarize(s, dt, n_tok)
+
+    measure = measure_decode if args.mode == "decode" else measure
 
     rows = []
     m = load("sdpa")
-    j_full, tps_f, w_f, dt_f, n_f = measure(m)
-    print(f"[full] {tps_f:7.1f} tok/s  {w_f:6.1f} W  →  {j_full:.4f} J/token"
-          f"  ({dt_f:.1f}s, {n_f} 采样)", flush=True)
+    r_full = measure(m)
+    j_full = r_full["j_per_token"]
+    print(f"[full] {r_full['tokens_per_s']:8.1f} tok/s  {r_full['mean_W']:6.1f} W"
+          f"  util_mean={r_full['util_mean']:5.1f}%  idle={r_full['idle_frac']:.2f}"
+          f"  →  {j_full:.4f} J/token", flush=True)
     del m
     torch.cuda.empty_cache()
 
@@ -214,19 +329,28 @@ def main() -> int:
                 mod.dsa_window = w
                 mod.dsa_remote_blocks = args.remote_blocks
         _install_guard()
-        j, tps, pw, dt, n = measure(m)
+        r = measure(m)
         kf = (KEPT[0] / KEPT[1]) if KEPT[1] else float("nan")
-        print(f"[w={w}] {tps:7.1f} tok/s  {pw:6.1f} W  →  {j:.4f} J/token"
-              f"   E/N ratio = {j / j_full:.4f}x   calls={CALLS[0]}  "
-              f"真稀疏={SPARSE[0]}  kept_frac={kf:.4f}", flush=True)
-        rows.append({"window": w, "j_per_token": j, "tokens_per_s": tps,
-                     "mean_W": pw, "seconds": dt, "power_samples": n,
-                     "j_ratio_vs_full": j / j_full,
-                     "calls": CALLS[0], "sparse_calls": SPARSE[0], "kept_frac": kf})
+        d_pw = r["mean_W"] / r_full["mean_W"] - 1
+        d_tp = r["tokens_per_s"] / r_full["tokens_per_s"] - 1
+        d_j = r["j_per_token"] / j_full - 1
+        print(f"[w={w}] {r['tokens_per_s']:8.1f} tok/s  {r['mean_W']:6.1f} W"
+              f"  util_mean={r['util_mean']:5.1f}%  idle={r['idle_frac']:.2f}"
+              f"  →  {r['j_per_token']:.4f} J/token"
+              f"   | 功率 {d_pw:+.1%}  吞吐 {d_tp:+.1%}  **J/token {d_j:+.1%}**"
+              f"  calls={CALLS[0]} 真稀疏={SPARSE[0]} kept={kf:.3f}", flush=True)
+        r.update({"window": w, "j_ratio_vs_full": r["j_per_token"] / j_full,
+                  "power_ratio_vs_full": 1 + d_pw, "tps_ratio_vs_full": 1 + d_tp,
+                  "calls": CALLS[0], "sparse_calls": SPARSE[0], "kept_frac": kf})
+        rows.append(r)
         del m
         torch.cuda.empty_cache()
 
-    checks = [{"name": "full_baseline_measured", "ok": j_full > 0, "observed": j_full}]
+    foreign = FOREIGN.get("pre", []) + FOREIGN.get("post", [])
+    checks = [{"name": "full_baseline_measured", "ok": j_full > 0, "observed": j_full},
+              {"name": "gpu_was_exclusive", "ok": not foreign,
+               "observed": (foreign or "clean"),
+               "note": "power.draw 是整卡读数；有别人的进程 ⇒ J/token 失真不得引用"}]
     for r in rows:
         checks.append({"name": f"w{r['window']}_really_sparse",
                        "ok": r["calls"] > 0 and r["sparse_calls"] > 0 and r["kept_frac"] < 1.0,
@@ -245,14 +369,18 @@ def main() -> int:
     out.write_text(json.dumps({
         "schema": "dsa_energy/1",
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "model": args.model, "max_len": args.max_len, "n_chunk": args.n_chunk,
+        "model": args.model, "mode": args.mode,
+        "max_len": args.max_len, "n_chunk": args.n_chunk,
+        "decode_len": args.decode_len, "prompt_len": args.prompt_len,
         "reps": args.reps, "windows": args.windows,
         "remote_blocks": args.remote_blocks,
         "purpose": "DSA 稀疏的能量侧，只报 E/N（J/token）",
         "why_redo": "旧口径报绝对功率『省电 10.9%』，实为每 token 多耗 2.2%；"
                     "且未验证真的稀疏（语料过短使掩码退回全连接）",
         "does_not_measure": ["端到端服务能效", "decode 阶段", "主机/节点功耗"],
-        "full": {"j_per_token": j_full, "tokens_per_s": tps_f, "mean_W": w_f},
+        "exclusivity": {"foreign_apps_seen": foreign or [],
+                        "note": "power.draw 是整卡读数；非空则 J/token 不得引用"},
+        "full": r_full,
         "checks": checks, "rows": rows,
     }, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     print(f"[out] {out}")
