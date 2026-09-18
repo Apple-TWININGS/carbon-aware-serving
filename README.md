@@ -403,13 +403,29 @@ and the code, the config and the commit message all report the former. What it c
 | 0.469 | 7.7092 | **×1.130** | 298.9 W | **+24.8%** |
 | 0.219 | 15.3668 | **×2.253** | — | — |
 
-**There is no acceptable operating point, and the ceiling is structural.** The causal mask caps the
-keep fraction at **0.5002** on any sequence, and at **0.4925** — 98.5% of the mask retained, i.e.
-almost no sparsity left — PPL is still **×1.055**. Holding ≤×1.05 therefore requires retaining
-≥ 98.5% of the mask, which saves nothing; and at any retention low enough to save real compute, PPL
-has already crossed 5%. The sweep is monotone and steep (`README` §DSA curve: 0.4925→×1.055,
-0.4827→×1.091, 0.4691→×1.130, 0.4515→×1.175, 0.4300→×1.233, 0.4046→×1.307), every arm asserted to be
-genuinely sparse.
+**The fidelity cost depends strongly on context length, and that reverses the verdict at 16 K.** The
+causal mask caps the keep fraction at **0.5002** on any sequence, so the whole RETENTION axis is
+0–50%. At ctx 2048 the curve is monotone and steep (0.4925→×1.055, 0.4827→×1.091, 0.4691→×1.130,
+0.4515→×1.175, 0.4300→×1.233, 0.4046→×1.307), but **the same retention is much cheaper at 16 K**:
+
+| keep fraction | PPL vs full @ ctx 2048 | PPL vs full @ **ctx 16384** |
+|---|---|---|
+| ~0.492 | ×1.055 | **×1.022** |
+| ~0.469 | ×1.130 | **×1.046** ← crosses the ≤×1.05 bar |
+| ~0.375 | ×1.408 | **×1.169** |
+
+(16 K arms: full PPL 6.2211; w=14336/12288/8192 → 6.3608 / 6.5080 / 7.2705 over 4 × 16384 tokens,
+6/6 assertions passed, every arm genuinely sparse.) The mechanism is straightforward: retaining 47%
+at 16 K still keeps ≈7700 tokens, where at 2048 it keeps ≈960.
+
+**So the honest verdict splits in two.** The quality bar (PPL ≤ ×1.05) **is met at ctx ≥ 16 K at
+≈0.47 retention**; the energy bar (J/token ≤ full) is **not**, and the blocker is the
+*implementation* rather than the algorithm — the shipped dense additive mask costs **+156.4%
+J/token** at 16 K because it materialises `(1, 28, 16384, 16384)` bf16 ≈ 15 GB per call. The lever
+is **not "algorithmically impossible"; it is "not shippable in `transformers` today"** — and
+re-measuring the energy with a genuinely block-skipping kernel is the open experiment. An earlier
+draft of this README generalised "no acceptable operating point" beyond ctx 2048; that
+over-extrapolation is corrected here.
 
 **Power does not drop at all** (prefill is compute-bound; the mask saves no power and only adds overhead) ⇒ **quality and energy get worse at the same time**,
 so it is not even a saving in sign. This is the counter-example to "only batch is a first-order lever" (§2).
