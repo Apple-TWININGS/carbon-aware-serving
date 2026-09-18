@@ -501,6 +501,33 @@ any grid other than UK 2024.
 
 ### 5.1 The lever hierarchy: only batch size is first-order
 
+> ⚠️ **Scope correction (2026-09-18, experiment E3).** The hierarchy below was measured under a
+> **static-batch service model**. Re-running the same sweeps through **vLLM 0.9.2 with continuous
+> batching** gives a *different* hierarchy, and one lever moves across the first-order boundary:
+>
+> | Lever | static batch (§5.1) | **continuous batching (E3)** | ratio | verdict |
+> |---|---|---|---|---|
+> | concurrency / batch (`max_num_seqs`) | 70.63× | 52.95× | 0.75 | (the numerator) |
+> | **weight precision** | 1.10× | **2.50×** | **2.27** | **broken (> 20%)** |
+> | prompt length | 1.13× | 1.06× | 0.94 | preserved |
+> | output length | 1.03× | 1.07× | 1.04 | preserved |
+>
+> E3's pre-registered criterion was ① batch's dynamic range ≥ 10× every other lever and ② every
+> other lever < 20%; **③ weight precision fails ② at +150%**, so the verdict is **BROKEN** and
+> the claim must be rescoped: **"only batch size is first-order" holds for the static-batch service
+> model, not for continuous batching.** Under continuous batching, precision becomes a second
+> first-order lever, and §5.1's ordering must not be quoted without that qualifier.
+>
+> **And the apparent energy win is not one.** Every low-Δe row in E3 also carries a quality alarm:
+> fp8 shows Δe = 0.0285 J/token (1.41× below the 0.0402 baseline) but its greedy-output agreement
+> with the bfloat16 baseline is **0.2402**; int8 is 0.0712 with agreement 0.1670. The analysis
+> script refuses to report these as lever gains — *"this is not an energy win, it is trading quality
+> for energy"* — which is the same rule §6 applies to the retracted bridge result.
+>
+> Artifacts: `remote/serve_vllm_levers.py` → `vllm_levers.json` (19 rows, 17 usable, 13.1 min),
+> analysis `eval/vllm_lever_summary.py`. KV-cache dtype and speculative decoding are recorded
+> `undecidable` (the former needs a vLLM build without `VLLM_USE_V1=1`), not as "no effect".
+
 Every lever was swept with everything else fixed. Δe uses P_idle = 68.98 W.
 
 | Lever | Sweep | Δe dynamic range |
