@@ -955,6 +955,33 @@ therefore no sense — not even in sign — in which this lever saves energy, an
 also costs 13% perplexity. **A knob that makes both axes worse is the cleanest possible instance of
 finding 1 in §5.1:** a compute-side lever moving 1.1× in Δe, against 70.6× for batch size.
 
+**At 16 K the penalty is six times larger, not smaller.** The Amdahl gate of §5.1 admits attention
+sparsity only where the attention share is large; at ctx 16384 that share is **40.65%** (§4.5), the
+most favourable point we have. Repeating the energy measurement there:
+
+| arm | tok/s | power | **E/N (J/token)** | vs full |
+|---|---|---|---|---|
+| full | 11182.8 | 294.0 W | **0.0263** | — |
+| kept 0.469 | 4166.5 | 280.8 W | 0.0674 | **+156.4%** |
+| kept 0.375 | 4143.2 | 284.2 W | 0.0686 | **+160.9%** |
+
+Throughput falls 63% while power falls 4.5%. The mechanism is the mask itself: at 16 K the additive
+mask is `(1, 28, 16384, 16384)` in bf16 — about **15 GB per attention call** — so the device spends
+its time streaming a mask rather than multiplying. **The lever is at its worst exactly where the
+theory says it has its best chance**, which is the sharpest form this paper's finding 1 can take: at
+the single most favourable configuration we could construct, a compute-side carbon lever costs
+2.5× more energy than doing nothing.
+
+> **What this does and does not indict.** The numbers above measure the implementation that is
+> shippable in `transformers` today: a dense additive mask over SDPA. A kernel that genuinely skips
+> blocks is a different and more favourable case — we measured one (FlexAttention with a block mask)
+> at **2.14×** against dense SDPA at ctx 16384, worth a projected **−21.7%** end-to-end at the same
+> 40.65% attention share. That projection is an operator-level measurement scaled by the share, not
+> an end-to-end result, and it is bounded above by the share itself. But even granting it, the
+> quality column above does not move: a real kernel skipping the same blocks pays the same
+> **×1.130** perplexity at 47% retention. **The lever therefore fails on quality before it can
+> succeed on energy**, which is the same ordering §6.2 found for the precision lever.
+
 **The mechanism is instrumented, not asserted.** §6.1 states that the earlier bridge "saving" was
 entirely a throughput penalty. Here we measured the mechanism directly rather than inferring it:
 the sparse path adds host-side work (mask construction, a `repeat_interleave`, an `expand`, a
