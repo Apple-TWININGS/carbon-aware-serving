@@ -106,6 +106,47 @@ def _resolvable(lo: float, hi: float, delta: float) -> str:
     return "可分辨"
 
 
+def _assert_contract(rows: list[dict], args, sampler_present: bool) -> None:
+    """出结论之前先过一遍判据——**不满足就直接崩**，不许"看着差不多就报"。
+
+    这四条是本仓库三次口径事故的直接产物（见 PAPER §6 与 eval/canonical.py 的 SUPERSEDED）：
+      1. **只报 E/N（J/token）**，不报功率比。功率比是 P_act 口径，「省电 10.9%」就是这么来的
+         —— 它在 E/N 上会翻转。功率比只允许作为**过程读数**打印，不许进结论。
+      2. **分母必须是共同 token 目标**：两臂必须生成同样多的 token，否则比的是"活儿干没干完"。
+      3. **每个臂自带同会话 idle**：低 λ 处用会话开头的 P_idle 结账会偏 0.65%–9.56%。
+      4. **n ≥ 5 才出结论**：轮数不够时 CI 是 nan，"没有 CI"不能读成"可分辨"。
+    """
+    bad: list[str] = []
+    if args.cycles < 5:
+        bad.append(f"轮数 {args.cycles} < 5：CI 不可靠，这次只能当冒烟/侦察，不出结论")
+
+    if sampler_present:
+        for arm in args.arms:
+            v = [r for r in rows if r["arm"] == arm]
+            if len(v) < 5:
+                bad.append(f"臂 {arm} 只有 {len(v)} 次运行（<5）")
+            elif any(r["idle_W"] != r["idle_W"] for r in v):
+                bad.append(f"臂 {arm} 缺同会话 idle 基线")
+        if any(r.get("J_per_token") is None for r in rows):
+            bad.append("有运行没算出 J/token —— 结论只能报 E/N，缺了就不许报")
+
+    # 分母：同一个上下文里，各臂生成的 token 数必须完全一致
+    for ctx in sorted({r["ctx_tokens"] for r in rows}):
+        per = {arm: sorted({r["tokens"] for r in rows
+                            if r["ctx_tokens"] == ctx and r["arm"] == arm})
+               for arm in args.arms}
+        if any(len(v) != 1 for v in per.values()):
+            bad.append(f"ctx={ctx} 同一臂内部 token 数就不一致：{per}")
+        elif len({v[0] for v in per.values()}) > 1:
+            bad.append(f"ctx={ctx} 各臂 token 数不一致：{per} —— 分母不同，J/token 不可比")
+
+    if bad:
+        print("\n[契约不满足 —— 按本仓库的规矩，这里必须停，不许出结论]")
+        for b in bad:
+            print(f"  x {b}")
+        raise SystemExit(3)
+
+
 def bootstrap_ci(vals: list[float], n: int = 2000, alpha: float = 0.05,
                  seed: int = 0) -> tuple[float, float]:
     if len(vals) < 2:
@@ -256,6 +297,8 @@ def main() -> int:
         else "汇总（throughput-only）：只比吞吐，不出 J/token"
     print(head)
     print("=" * 92)
+    # 契约先过一遍：缺 idle / 分母不一致 / n<5 ⇒ 直接停，不出结论
+    _assert_contract(rows, args, sampler is not None)
     for ctx, rs in sorted(by_ctx.items()):
         print(f"\n--- ctx={ctx} token ---")
         print(f"  {'arm':>8}{'tok/s 中位':>12}{'95% CI':>22}"
