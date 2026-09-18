@@ -21,7 +21,7 @@ What actually raises σ is a **capacity decision**, and both routes have been me
 process-exit gating (**33.7%**, GPU scope).
 
 **Evidence.** Every number carries the script that produced it and its convention; `eval/canonical.py` is the **single source of truth**;
-the tests are all green (`pytest tests/ -q` → **743 passed**, 0 skipped, re-check it yourself);
+the tests are all green (`pytest tests/ -q` → **748 passed**, 0 skipped, re-check it yourself);
 the full paper is in [`PAPER.md`](PAPER.md) (including one self-retraction).
 
 ![σ(λ) measured phase diagram](figures/fig3_sigma_curve.png)
@@ -50,7 +50,7 @@ not a fit. This figure has three easy misreadings, so let me state them up front
 | 1 | **Unify the lever convention on Δe** (incremental energy `(P_act−P_idle)/throughput`), so the 4 knobs are adjudicated on one table | Only batch is a first-order lever (70.6×); the rest are ≤1.13×. **Significance**: common optimizations such as changing dtype or tuning the prompt are void in the σ dimension; and the only lever, batch, is a **throughput** lever, not a time-selection lever | `remote/lever_audit_batch.py`, `eval/lever_summary.py` |
 | 2 | **Split "carbon saving" into headroom × σ**, and measure σ — turning a field claim into a hardware parameter | At λ=4, σ = **0.198%**; only above λ* does it return to 50%+ | `eval/shiftability.py`, `eval/sigma.py` |
 | 3 | **Measure the σ(λ) phase diagram**: λ from 4 up to the throughput ceiling of 6651 tok/s, 8 load points | σ rises from 9.7% to **76.7%** (two orders of magnitude, all of them measured points) | `remote/sweep_load_regime.py` → `figures/fig3_sigma_curve.png` |
-| 4 | **Run a closed-loop service for 24 simulated hours**: real processes, real power meter, 240× time compression | The duty cycle triples, per-token energy moves only **0.2%** | `remote/serve_closed_loop.py`, `eval/long_horizon_check.py` |
+| 4 | **Run a closed-loop service for 24 simulated hours**: real processes, real power meter, 240× time compression | The duty cycle ×3, per-token energy moves only **0.2%** | `remote/serve_closed_loop.py`, `eval/long_horizon_check.py` |
 | 5 | **Measure the two capacity levers that actually raise σ** | Co-residency K=4 gives **73.5%** per tenant; process-exit gating gives **33.7%** (**both are capacity decisions, not control decisions**) | `eval/consolidation.py`, `remote/measure_context_residual.py` |
 | 6 | **Build the convention layer and the regression guards**: every number has exactly one source, and any drift turns red | 25 test modules **all pass**; CI does not allow any test to skip silently (missing credentials must fail, not skip) | `eval/canonical.py`, `tests/`, `.github/workflows/verify.yml` |
 | 7 | **Retract and correct my own earlier headline** (CASB +3.08% → **−0.63%**), keeping the correction process as method | Three convention errors → one reusable acceptance checklist | `PAPER.md` §6, [`LEVER_AUDIT.md`](LEVER_AUDIT.md) |
@@ -122,7 +122,7 @@ Re-running the same sweep on a second physical A800 reproduces the spread (70.6�
 
 ## 3. Time-shifting is real, but it cannot be cashed in (live-loop measurement)
 
-**Conclusion: the duty cycle nearly triples, yet per-token energy moves only 0.2%.**
+**Conclusion: the duty cycle rises nearly 3×, yet per-token energy moves only 0.2%.**
 
 A closed-loop service for 24 simulated hours, 240× compression, with really running processes; only the deadline is changed, forcing the duty cycle to vary
 (the `J/token\*` starred column = a comparable convention **after rescaling to the same token target**; footnote below the table):
@@ -324,7 +324,8 @@ Real-machine steps are in [`RUN_ON_A800.md`](RUN_ON_A800.md), the data-source in
 | Experiment | Code | Status / blocking reason (all of them specific) |
 |---|---|---|
 | **E2** node-level power | `remote/measure_node_power.py` / `eval/node_power_report.py` | 🟢 **Run (2026-09-18)**: RAPL is **readable** inside the A800 container (rung 3, two sockets) ⇒ the earlier blocker "no socket/BMC inside the container" is lifted. Artifact `node_power.json` |
-| **E6** the cost side of co-residency (p99) | `remote/measure_coresidency_p99.py` | 🟢 **Written, not yet run**: the capacity side reported only the benefit (73.5%) and not the cost. Measures p50/p95/p99 and GPU-scope J/token when K=1/2/4 **independent subprocesses** co-reside on the same card — **both directions could go wrong, so it must be run** |
+| **E6** the cost side of co-residency (p99) | `remote/measure_coresidency_p99.py` | 🟢 **Run (2026-09-18)**: K=1 vs K=2 with independent subprocesses gives p99 **+52.4%**, p50 +70.1%, for **−1.43%** J/token. Both pre-registered predictions held; the trade is badly asymmetric — see §4 |
+| **E7** Barnes-Hut vs exact N-body, in energy | `remote/measure_barnes_hut_energy.py` | 🟢 **Run (2026-09-18)**: at N=8192, θ=0.5 (rel err 0.28%) HMMP uses **0.374×** the energy of brute force; the saving grows with N (2048: 0.885× → 8192: 0.374×). **The physics-field recommendation survives** — see §11 |
 | **E3** vLLM level | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | 🟡 Blocked: the instance is installing `vllm==0.9.2`; disk 4.0 GB (pip cache 621 MB can be cleared). **This is the only experiment that could overturn the §5.1 hierarchy table** |
 | **E5** DCIM power capping | `remote/probe_power_limit.py` | 🔴 Still blocked: `nvidia-smi -pl` returns `Insufficient Permissions` (also as root). **New fact: this machine caps at 300 W, min 150 W** |
 

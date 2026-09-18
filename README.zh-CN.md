@@ -21,7 +21,7 @@ $$\text{实际节省} \;=\; \underbrace{(1-c^*/\bar c)}_{\text{选择：碳强�
 进程退出式门控（**33.7%**，GPU 口径）。
 
 **证据。** 每个数字都带产出脚本与口径，`eval/canonical.py` 是**唯一事实来源**，
-测试全绿（`pytest tests/ -q` → **743 passed**，0 skipped，可自行复核）；
+测试全绿（`pytest tests/ -q` → **748 passed**，0 skipped，可自行复核）；
 完整论文见 [`PAPER.md`](PAPER.md)（含一次自我撤回）。
 
 ![σ(λ) 实测相图](figures/fig3_sigma_curve.png)
@@ -321,7 +321,8 @@ python remote/probe_gap_power.py --dry-run --mode thermal    # P4 冷/热臂（�
 | 实验 | 代码 | 状态 / 阻塞原因（都是具体的） |
 |---|---|---|
 | **E2** 节点级功耗 | `remote/measure_node_power.py` / `eval/node_power_report.py` | 🟢 **已跑（2026-09-18）**：RAPL 在 A800 容器里**可读**（rung 3，两 socket）⇒ 原先"容器内无插座/BMC"的阻塞解除。产物 `node_power.json` |
-| **E6** 共驻的代价面（p99） | `remote/measure_coresidency_p99.py` | 🟢 **已写，待跑**：容量侧只报了收益（73.5%）没报成本。测 K=1/2/4 个**独立子进程**共驻同卡时的 p50/p95/p99 与 GPU 级 J/token —— **两个方向都可能翻车，所以必须跑** |
+| **E6** 共驻的代价面（p99） | `remote/measure_coresidency_p99.py` | 🟢 **已跑（2026-09-18）**：K=1 对 K=2（独立子进程）实测 p99 **+52.4%**、p50 +70.1%，能量只省 **−1.43%**。两个预注册预测都成立，但代价/收益极不对称 —— 见 §4 |
+| **E7** Barnes-Hut 对暴力精确 N 体（能量口径） | `remote/measure_barnes_hut_energy.py` | 🟢 **已跑（2026-09-18）**：N=8192、θ=0.5（相对误差 0.28%）下 HMMP 只用暴力的 **0.374×** 能量，且节省随 N 增长（2048: 0.885× → 8192: 0.374×）。**物理场的推荐站得住** —— 见 §11 |
 | **E3** vLLM 层级 | `remote/serve_vllm_levers.py` / `eval/vllm_lever_summary.py` | 🟡 阻塞中：实例正在装 `vllm==0.9.2`；磁盘 4.0 GB（pip 缓存 621 MB 可清）。**这是唯一可能推翻 §5.1 层级表的实验** |
 | **E5** DCIM 限功耗 | `remote/probe_power_limit.py` | 🔴 仍阻塞：`nvidia-smi -pl` 返 `Insufficient Permissions`（root 亦然）。**新事实：本机 cap 300 W、min 150 W** |
 
