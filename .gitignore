@@ -83,6 +83,10 @@ data_cache/
 !data/results/node_power_a800.json
 # E3 vLLM 连续批层级表：PAPER §5.1 的范围修正来自这个产物，必须入库
 !data/results/vllm_levers_a800.json
+# bridge vs full 同会话吞吐/功率（三臂轮流, n=5, 带 CI）：REPRODUCIBILITY §5 与
+# PAPER §6 的「符号翻转」全部压在这份凭证上，而它此前**躺在仓库之外** ——
+# canonical.py 因此只能引用那个没有产物的 43.5。现收回库内并显式登记。
+!data/results/bridge_vs_full.json
 
 # --- 复现凭证：data/measurements/** 必须入库 --------------------------------
 # 这是「原始功率日志 + 碳轨迹 + 环境指纹」的白名单放行。ENV.json 属于凭证的一部分

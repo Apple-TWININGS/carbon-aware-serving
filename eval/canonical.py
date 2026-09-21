@@ -162,6 +162,84 @@ LOAD_PHASE_CAL_W = {k: v / CAL for k, v in LOAD_PHASE_RAW_W.items()}
 
 THROUGHPUT_TOK_S = {"full": 49.9, "bridge": 43.5}
 
+# ---------------------------------------------------------------------------
+# 2b. 吞吐的**同会话实测**口径（这一节是为了给上面那对数字补凭证）
+#
+# 上面那对 49.9 / 43.5 是**论文早期引用值**。其中 bridge 的 43.5 在库里
+# **没有任何测量产物** —— REPRODUCIBILITY.md §5 已经如实写了这件事
+# （「43.5 ← 无产物」），并给出了同会话实测的替代值。问题在于：
+#
+#   `eval/canonical.py` 是本仓库声明为「单一事实来源」的模块，而它承载了一个
+#   无凭证的数；tests/test_canonical.py 又把它当成事实去断言 12.8% 的惩罚。
+#   **守卫守住了假数，比不守更糟** —— 下一个人会以为这个值有证据支持。
+#
+# 更麻烦的是：那份真凭证 (`remote/measure_bridge_vs_full.py` 的产物) 此前
+# **躺在仓库之外**(D:\my_projects\_casb_bridge_vs_full.json)，所以 canonical
+# 想读也读不到，只能继续引用。现已收回 data/results/ 并在此登记。
+#   · 同会话、同模型、同 prompt、同生成长度, 三臂(full/sdpa/triton)轮流跑, n=5;
+#   · 吞吐与功率**在同一时间窗内**采样 —— 不同会话的吞吐与功率不可比。
+# ---------------------------------------------------------------------------
+P_BRIDGE_VS_FULL = ROOT / "data/results/bridge_vs_full.json"
+
+# 实测口径下每 token 能量的惩罚方向与旧引用值相反且更大:
+#   旧: 43.5/49.9  -> 「bridge 慢 12.8%」
+#   实测: 慢 32.6%~33.0%, 每 token 能量 +21.4%(ctx=256) ~ +31.4%(ctx=2048)
+BRIDGE_VS_FULL_CONTEXTS = (256, 2048)
+
+
+def bridge_vs_full():
+    """读「同会话三臂吞吐/功率」实测产物。缺失或损坏 -> 抛错, 不给默认值。
+
+    为什么拒绝兜底: 这个数是 §6 符号翻转的**全部依据**。悄悄退化成一个常量,
+    就等于让「结论锚定到测量」这条纪律失效而无人察觉 —— 与本模块存在的理由相反。
+    """
+    if not P_BRIDGE_VS_FULL.exists():
+        raise FileNotFoundError(
+            "缺少吞吐实测凭证: %s（由 remote/measure_bridge_vs_full.py 产出）"
+            % P_BRIDGE_VS_FULL.relative_to(ROOT))
+    with P_BRIDGE_VS_FULL.open(encoding="utf-8") as fh:
+        doc = json.load(fh)
+    if doc.get("schema") != "bridge_vs_full/1":
+        raise ValueError("bridge_vs_full.json 的 schema 不是 bridge_vs_full/1: %r"
+                         % doc.get("schema"))
+    return doc
+
+
+def throughput_measured(ctx: int = 256, arm: str = "triton") -> dict:
+    """同会话实测吞吐/每-token-能量（n=5 中位数 + CI）。
+
+    arm: "full" / "sdpa" / "bridge"/"triton"（bridge 即 triton 稀疏核）。
+    """
+    if ctx not in BRIDGE_VS_FULL_CONTEXTS:
+        raise ValueError("ctx 只登记了 %s（其他上下文没有实测）" % (BRIDGE_VS_FULL_CONTEXTS,))
+    if arm == "bridge":
+        arm = "triton"
+    blk = bridge_vs_full()["summary"][str(ctx)]
+    if arm not in blk:
+        raise KeyError("ctx=%s 没有臂 %r（有 %s）" % (ctx, arm, sorted(blk)))
+    return blk[arm]
+
+
+def bridge_throughput_penalty(ctx: int = 2048) -> float:
+    """实测的吞吐惩罚 = 1 - bridge/full（同会话同上下文，中位数）。
+
+    默认取 ctx=2048: REPRODUCIBILITY.md §5 里那条「按实测 −32.6%」正是这一档。
+    """
+    f = throughput_measured(ctx, "full")["tok_per_s_median"]
+    b = throughput_measured(ctx, "bridge")["tok_per_s_median"]
+    return 1.0 - b / f
+
+
+def bridge_energy_per_token_penalty(ctx: int = 256) -> float:
+    """实测的每 token 能量惩罚 = bridge/full - 1（正 = bridge 更费能量）。"""
+    f = throughput_measured(ctx, "full")["J_per_token_median"]
+    b = throughput_measured(ctx, "bridge")["J_per_token_median"]
+    return b / f - 1.0
+
+
+# 旧引用值下的惩罚, 保留下来仅供对照与文档守卫引用（**不得作为结论依据**）
+LEGACY_THROUGHPUT_PENALTY = 1 - THROUGHPUT_TOK_S["bridge"] / THROUGHPUT_TOK_S["full"]
+
 ENERGY_PER_TOKEN_J = {
     k: LOAD_PHASE_CAL_W[k] / THROUGHPUT_TOK_S[k] for k in LOAD_PHASE_RAW_W
 }

@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from casb.measurement.power import (  # noqa: E402
-    PowerLogger, CALIBRATION_FACTOR, SAMPLE_INTERVAL_MS,
+    PowerLogger, CALIBRATION_FACTOR, SAMPLE_INTERVAL_MS, STATUS_OK,
 )
 from casb.measurement.env import (  # noqa: E402
     collect as collect_env_fingerprint, summarize as summarize_env_fingerprint,
@@ -141,6 +141,21 @@ def main():
 
     samples = logger.to_dicts()
     print(f"[done] {len(samples)} samples", flush=True)
+
+    # ---- 写盘前的完整性门禁 ----
+    # 为什么是"直接拒绝"而不是"多写一列 status":
+    #   power_log.csv 的表头是 eval/metrics.py 的输入契约, 它按列名取
+    #   `float(r["power_w"])` 直接算碳排 —— 多一列 status 它**根本不会读**。
+    #   所以只要把 read_failed 采到的 0.0 写进去, 下游就会算出一个"完美零碳"的
+    #   结果, 而失败这件事在另一个模块里彻底丢失。
+    #   宁可在这里大声失败, 也不产出一份"看起来正常、实际不可用"的复现凭证。
+    bad = [s for s in samples if s.get("status", STATUS_OK) != STATUS_OK]
+    if bad:
+        raise SystemExit(
+            "[abort] %d/%d 个采样点状态非 ok(%s)。这类 CSV 一旦落盘, 下游会把它当成"
+            "有效功耗并算出 0 碳排。已拒绝写出 %s —— 请重跑, 或修好采样环境后重来。"
+            % (len(bad), len(samples),
+               "、".join(sorted({str(s.get("status")) for s in bad})), out_dir))
 
     # ---- power_log.csv（规范 schema）----
     power_path = os.path.join(out_dir, "power_log.csv")

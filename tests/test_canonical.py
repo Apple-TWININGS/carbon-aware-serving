@@ -107,10 +107,32 @@ def test_lever_batch_dominates_everything_else() -> None:
         )
 
 
-def test_throughput_penalty_is_the_claimed_value() -> None:
-    """「bridge 慢 12.8%」必须与吞吐常量自洽。"""
-    drop = 1 - C.THROUGHPUT_TOK_S["bridge"] / C.THROUGHPUT_TOK_S["full"]
-    assert drop == pytest.approx(0.128, abs=0.005)
+def test_throughput_penalty_uses_the_measured_artifact() -> None:
+    """吞吐惩罚必须以**同会话实测产物**为准，而不是那对没有凭证的引用值。
+
+    为什么改掉原来那条: 它断言的是 `1 - 43.5/49.9 == 12.8%` —— 而
+    REPRODUCIBILITY.md §5 自己写着 bridge 的 43.5「没有任何测量产物」。
+    **守卫守住了假数，比不守更糟**: 它会让下一个人以为这个值有证据支持。
+    现在改为: 惩罚从 data/results/bridge_vs_full.json 现算，并要求它显著不同于旧值。
+    """
+    s = C.bridge_vs_full()["summary"]
+    for ctx in ("256", "2048"):
+        drop = 1 - s[ctx]["triton"]["tok_per_s_median"] / s[ctx]["full"]["tok_per_s_median"]
+        assert 0.30 < drop < 0.36, (
+            f"ctx={ctx} 的实测吞吐惩罚 {drop:.4f} 不在 REPRODUCIBILITY §5 记录的区间内"
+            "（文档: −32.6% ~ −33.0%）")
+    assert C.bridge_throughput_penalty(2048) == pytest.approx(0.326, abs=0.01)
+    assert C.bridge_energy_per_token_penalty(256) == pytest.approx(0.214, abs=0.01)
+    assert C.bridge_energy_per_token_penalty(2048) == pytest.approx(0.314, abs=0.01)
+    # 旧引用值必须与实测值**明显不同**, 否则这条守卫就没有意义
+    assert C.LEGACY_THROUGHPUT_PENALTY < 0.20 < C.bridge_throughput_penalty(2048)
+
+
+def test_referenced_throughput_artifact_is_committed() -> None:
+    """吞吐实测凭证必须真的在库里（曾躺在仓库之外，是本仓库最贵的一次断链）。"""
+    assert C.P_BRIDGE_VS_FULL.exists(), (
+        "缺少 %s —— 这份凭证曾长期不在库内，导致 canonical 只能引用一个无产物的值"
+        % C.P_BRIDGE_VS_FULL.relative_to(C.ROOT))
 
 
 def test_new_wake_artifacts_exist() -> None:

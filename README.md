@@ -21,7 +21,7 @@ What actually raises σ is a **capacity decision**, and both routes have been me
 process-exit gating (**33.7%**, GPU scope).
 
 **Evidence.** Every number carries the script that produced it and its convention; `eval/canonical.py` is the **single source of truth**;
-the tests are all green (`pytest tests/ -q` → **748 passed**, 0 skipped, re-check it yourself);
+the tests are all green (`pytest tests/ -q` → **755 passed**, 0 skipped, re-check it yourself);
 the full paper is in [`PAPER.md`](PAPER.md) (including one self-retraction).
 
 ![σ(λ) measured phase diagram](figures/fig3_sigma_curve.png)
