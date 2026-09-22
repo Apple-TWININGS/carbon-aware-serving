@@ -276,6 +276,28 @@ def test_readme_quotes_the_real_test_count() -> None:
         f"门面上的数字必须可复核——请同步 README 的每一处。")
 
 
+def test_chinese_readme_does_not_drift_from_the_english_one() -> None:
+    """双语 README 的测试条数**不得各说各话**。
+
+    存在理由：`test_readme_quotes_the_real_test_count` 只读 `README.md`，
+    于是 `README.zh-CN.md` 的条数可以静默漂掉。**2026-09-18 真实发生过**：
+    英文版已被同步到 755，中文版仍写着 748，而守卫全绿。
+    这条把「数字只许有一处来源」的规矩延伸到中文版 —— 它要么不存在，
+    要么必须与英文版**声称同一个数**。
+    """
+    import re
+
+    zh = ROOT / "README.zh-CN.md"
+    if not zh.exists():
+        return
+    pat = r"(\d+)\s*(?:passed|条断言)"
+    en_nums = {int(m) for m in re.findall(pat, read(README))}
+    zh_nums = {int(m) for m in re.findall(pat, read(zh))}
+    assert zh_nums <= en_nums, (
+        f"中文版 README 的测试条数 {sorted(zh_nums)} 不在英文版的 {sorted(en_nums)} 里"
+        f"—— 两版漂了，必须同步。")
+
+
 def test_readme_documents_the_figure_misreadings(readme: str) -> None:
     """fig.3 的三个歧义点必须在图注里写清——图本身只放短标签。
 
