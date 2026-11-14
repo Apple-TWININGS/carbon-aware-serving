@@ -3,7 +3,7 @@
  "generated_utc": "2026-09-15T07:31:38Z",
  "script": "eval/uncertainty.py",
  "artifact": {
-  "path": "D:\\my_projects\\carbon-aware-serving\\data\\results\\repeat_a800.json",
+  "path": "D:\\projects\\carbon-aware-serving\\data\\results\\repeat_a800.json",
   "schema": "repeat_and_ci/v1",
   "campaign_id": "0b262cbd378c46cc8f8f37d510c5c0d7",
   "session_id": "4637aca25b9549e3a2caa5e4344ffee0",

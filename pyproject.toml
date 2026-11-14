@@ -14,4 +14,4 @@ dependencies = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["casb*", "physics*"]
+include = ["casb*"]

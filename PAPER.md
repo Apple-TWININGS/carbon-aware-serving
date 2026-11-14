@@ -1174,6 +1174,16 @@ is the same either way: **an inference-time compute scheduler cannot reach it.**
 for throughput and memory, which is where its authors claim it, and it is not a carbon lever. That is
 consistent with §5.1 and it is the reason our framework puts σ first.
 
+> **Companion measurement (2026-11-14).** The inference-time windowing experiment in the sibling
+> GEV-SASA repository was re-run after fixing a causal leak in the mask builder (the prefix branch
+> omitted `& (j <= i)`). The corrected result is a **coverage law**: the static window succeeds iff
+> the task-critical token is inside it — 20/100 at prefix64 and **100/100** after pinning the ~7
+> needle tokens. The earlier 0/100 was an artifact. This does not change §6.4's conclusion — the
+> operator-side lever is still a net loss at these budgets — but it changes *why*: the failure is
+> which keys are kept, not softmax renormalisation. The same case is the cross-domain "surviving
+> negative" in GEV-SASA's `papers/manufactured-negative-results/PAPER.md`, alongside this paper's
+> own retraction.
+
 ---
 
 ## 7. Discussion

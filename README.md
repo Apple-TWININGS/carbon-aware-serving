@@ -21,7 +21,7 @@ What actually raises σ is a **capacity decision**, and both routes have been me
 process-exit gating (**33.7%**, GPU scope).
 
 **Evidence.** Every number carries the script that produced it and its convention; `eval/canonical.py` is the **single source of truth**;
-the tests are all green (`pytest tests/ -q` → **756 passed**, 0 skipped, re-check it yourself);
+the tests are all green (`pytest tests/ -q` → **761 passed**, 0 skipped, re-check it yourself);
 the full paper is in [`PAPER.md`](PAPER.md) (including one self-retraction).
 
 ![σ(λ) measured phase diagram](figures/fig3_sigma_curve.png)
@@ -52,7 +52,7 @@ not a fit. This figure has three easy misreadings, so let me state them up front
 | 3 | **Measure the σ(λ) phase diagram**: λ from 4 up to the throughput ceiling of 6651 tok/s, 8 load points | σ rises from 9.7% to **76.7%** (two orders of magnitude, all of them measured points) | `remote/sweep_load_regime.py` → `figures/fig3_sigma_curve.png` |
 | 4 | **Run a closed-loop service for 24 simulated hours**: real processes, real power meter, 240× time compression | The duty cycle ×3, per-token energy moves only **0.2%** | `remote/serve_closed_loop.py`, `eval/long_horizon_check.py` |
 | 5 | **Measure the two capacity levers that actually raise σ** | Co-residency K=4 gives **73.5%** per tenant; process-exit gating gives **33.7%** (**both are capacity decisions, not control decisions**) | `eval/consolidation.py`, `remote/measure_context_residual.py` |
-| 6 | **Build the convention layer and the regression guards**: every number has exactly one source, and any drift turns red | 25 test modules **all pass**; CI does not allow any test to skip silently (missing credentials must fail, not skip) | `eval/canonical.py`, `tests/`, `.github/workflows/verify.yml` |
+| 6 | **Build the convention layer and the regression guards**: every number has exactly one source, and any drift turns red | 28 test modules **all pass**; CI does not allow any test to skip silently (missing credentials must fail, not skip) | `eval/canonical.py`, `tests/`, `.github/workflows/verify.yml` |
 | 7 | **Retract and correct my own earlier headline** (CASB +3.08% → **−0.63%**), keeping the correction process as method | Three convention errors → one reusable acceptance checklist | `PAPER.md` §6, [`LEVER_AUDIT.md`](LEVER_AUDIT.md) |
 
 **Measured/probe overview** (all run on real hardware, artifacts in `data/results/`, 67 in total):
@@ -68,7 +68,7 @@ not a fit. This figure has three easy misreadings, so let me state them up front
 | **P1–P5** methodological probes | floor recovery 50 s, sampling rate 10–500 ms differs by 0.66%, card-temperature bias +0.65%/+9.56%, the floor does come back | all written into the measurement protocol | Shows **the measurement itself is reliable**, and gives the physical resolution floor at low λ |
 
 **Engineering scale**: `remote/` 24 scripts / 9,526 lines (the A800 real-machine harness) · `eval/` 35 scripts / 7,262 lines
-(the convention layer and plotting) · `scripts/` 30 scripts / 3,114 lines (collection and the remote channel) · `tests/` 26 modules
+(the convention layer and plotting) · `scripts/` 30 scripts / 3,114 lines (collection and the remote channel) · `tests/` 28 modules
 (assertion counts above, reconciled by guards) · `casb/` 18 modules / 1,441 lines (core library) · `data/results/` 67 measured artifacts.
 
 **Author and division of labour**: a single-person project. `git shortlog -sn` has exactly one line (every commit in this repository comes from the same author);
@@ -522,12 +522,20 @@ image/video tokens push prefill past 16k, and the attention share then crosses t
 | Basic unit | particle / mass | token | patch / frame / ROI |
 | Interaction | gravity, long-range but decaying as `1/r²` | attention, **long-range and distance-independent** | local correlation, less relevant the farther away |
 | Where the redundancy is | the far field can be approximated by a multipole expansion | semantic redundancy (low-order statistics cannot capture it) | signal redundancy (variance / difference energy can capture it) |
-| **Basis for sparsifiability** | **the physical approximation has an error bound** (provable) | **no error bound**; the fidelity cost of windowing **has not yet been measured cleanly** — the current mask has a bug (see the table below), the collapse is confounded with it, and **one cannot conclude from this that "sparsity does not work on LLMs"** | signal saturation (measured), no error bound; and **the structure really exists and is being thrown away** — the sibling repository TAG ran 360 inferences on Qwen2.5-VL-7B: after shuffling the frame order, `p_true = 0.000` vs `p_presentation = 1.000`, and the model transcribes the frames in the given order |
+| **Basis for sparsifiability** | **the physical approximation has an error bound** (provable) | **no error bound**; a clean measurement now exists: after fixing a causal mask leak, static windowing is a **coverage** pattern, not a renormalisation failure — 20/100 at prefix64 and 100/100 once the task keys are pinned (GEV-SASA, `papers/coverage-law`); the earlier 0/100 was an artifact | signal saturation (measured), no error bound; and **the structure really exists and is being thrown away** — the sibling repository TAG ran 360 inferences on Qwen2.5-VL-7B: after shuffling the frame order, `p_true = 0.000` vs `p_presentation = 1.000`, and the model transcribes the frames in the given order |
 | Cost of sparsification | bounded: **full operator vs brute-force exact N-body, global relative error 0.001996, cos 0.999998** (N=2000, θ=0.5); zero violations over 16.7M particles | **power −12.3%, throughput −32.6% ⇒ E/N +21~31%**; real block sparsity at 16k is only **2.14×**, and **a net loss at 4k and below** (0.97× / 0.85×) | end-to-end **not measured** |
 | The operator to use | Barnes-Hut multipole expansion, exact near field + truncated far field | four-operator minimization / KV cache / quantization / **capacity (co-residency, gating)** | CGA concentration gate, DAC temporal saturation gate, block-banded sparsity, QUBO frame selection |
 | **The operator not to use** | signal-level sparsification | **signal-level sparsification**: window=16 throws away **59.2%** of attention mass; within-window V cosine **0.217** (not redundant); **materializing the mask into a dense additive mask** (turns off the fused backend, measured **27–38.7× slower**) | Barnes-Hut |
 | Main measurement | relative error / bound looseness | **E/N + throughput + fidelity** | skip rate + quality + **end-to-end throughput** |
 | Criterion | zero violations | **CI excludes 0**, both contexts in the same direction | skip rate / quality / throughput **all reported together** |
+
+> **Companion measurement (2026-11-14).** The semantic-field row now cites a clean version of the
+> windowing experiment. GEV-SASA fixed a causal leak in its mask builder (the prefix branch omitted
+> `& (j <= i)`), re-ran retrieval on Qwen2.5-7B / Llama-3.1-8B / Mistral-7B, and found a **coverage
+> law**: a static window succeeds iff the task-critical token is inside it (20/100 at prefix64;
+> 100/100 after pinning the ~7 needle tokens). The 0/100 result was an artifact. The same case is
+> the cross-domain "surviving negative" in GEV-SASA's
+> `papers/manufactured-negative-results/PAPER.md`, alongside this CASB retraction.
 
 **Turning "what to measure" into numbers** (all with artifacts):
 
